@@ -80,6 +80,7 @@ from django.http import FileResponse, Http404
 from django.db import transaction
 from .forms import AttachmentForm, DocumentForm, InvoiceForm, PaymentForm, TagForm
 from .models import Attachment, Document, Invoice, Payment, Tag
+from .backup import mutation_lock, backup_dir
 
 
 class DocumentList(LoginRequiredMixin, ListView):
@@ -137,7 +138,8 @@ def attachment_add(request, pk):
     form = AttachmentForm(request.POST, request.FILES)
     if form.is_valid():
         f = form.cleaned_data['file']
-        Attachment.objects.create(document=document, file=f, original_name=Path(f.name).name[:255])
+        with mutation_lock():
+            Attachment.objects.create(document=document, file=f, original_name=Path(f.name).name[:255])
         messages.success(request, 'Файл загружен.')
     else:
         messages.error(request, 'Не удалось загрузить файл: ' + '; '.join(form.errors.get('file', [])))
@@ -163,9 +165,9 @@ def attachment_open(request, pk):
 @require_POST
 def attachment_delete(request, pk):
     attachment = get_object_or_404(Attachment, pk=pk)
-    document = attachment.document
+    document = attachment.owner
     name = attachment.file.name
-    with transaction.atomic():
+    with mutation_lock(), transaction.atomic():
         attachment.delete()
         transaction.on_commit(lambda: default_storage.delete(name), robust=True)
     messages.success(request, 'Файл удалён.')
@@ -179,13 +181,13 @@ def attachment_replace(request, pk):
     form = AttachmentForm(request.POST, request.FILES)
     if not form.is_valid():
         messages.error(request, 'Не удалось заменить файл: ' + '; '.join(form.errors.get('file', [])))
-        return redirect(attachment.document)
+        return redirect(attachment.owner)
     old_name = attachment.file.name
     uploaded = form.cleaned_data['file']
     attachment.file = uploaded
     attachment.original_name = Path(uploaded.name).name[:255]
     try:
-        with transaction.atomic():
+        with mutation_lock(), transaction.atomic():
             attachment.save()
             transaction.on_commit(lambda: default_storage.delete(old_name), robust=True)
     except Exception:
@@ -193,7 +195,7 @@ def attachment_replace(request, pk):
             default_storage.delete(attachment.file.name)
         raise
     messages.success(request, 'Файл заменён.')
-    return redirect(attachment.document)
+    return redirect(attachment.owner)
 
 
 class InvoiceList(LoginRequiredMixin, ListView):
@@ -279,9 +281,49 @@ def search(request):
                 results.append(('Документ', d.title, str(d.customer), d.get_absolute_url()))
             for f in d.attachments.all():
                 if matches(f.original_name): results.append(('Файл', f.original_name, d.title, d.get_absolute_url()))
+        for f in Attachment.objects.filter(document__isnull=True).select_related('invoice', 'payment'):
+            if matches(f.original_name): results.append(('Файл', f.original_name, str(f.owner), f.owner.get_absolute_url()))
         for i in Invoice.objects.select_related('customer'):
             if matches(i.number, i.notes): results.append(('Счёт', str(i), str(i.customer), i.get_absolute_url()))
         for p in Payment.objects.select_related('customer'):
             if matches(p.notes): results.append(('Оплата', str(p), str(p.customer), p.get_absolute_url()))
     from django.shortcuts import render
     return render(request, 'catalog/search.html', {'query': query, 'results': results})
+
+
+@login_required
+@require_POST
+def finance_attachment_add(request, kind, pk):
+    model = {'invoice': Invoice, 'payment': Payment}.get(kind)
+    if model is None:
+        raise Http404
+    owner = get_object_or_404(model, pk=pk)
+    form = AttachmentForm(request.POST, request.FILES)
+    if form.is_valid():
+        uploaded = form.cleaned_data['file']
+        with mutation_lock():
+            Attachment.objects.create(**{kind: owner}, file=uploaded, original_name=Path(uploaded.name).name[:255])
+        messages.success(request, 'Файл загружен.')
+    else:
+        messages.error(request, 'Не удалось загрузить файл: ' + '; '.join(form.errors.get('file', [])))
+    return redirect(owner)
+
+
+from django.contrib.admin.views.decorators import staff_member_required
+
+
+@staff_member_required
+def backup_status(request):
+    import json
+    import shutil
+    from django.shortcuts import render
+    directory = backup_dir()
+    status = None
+    if (directory / 'status.json').is_file():
+        try:
+            status = json.loads((directory / 'status.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            status = {'state': 'error', 'message': 'Не удалось прочитать состояние резервирования.'}
+    copies = sorted(directory.glob('backup-*.zip'), reverse=True) if directory.exists() else []
+    usage = shutil.disk_usage(directory if directory.exists() else settings.BASE_DIR)
+    return render(request, 'catalog/backup_status.html', {'status': status, 'copies': copies, 'total_size': sum(p.stat().st_size for p in copies), 'free_space': usage.free})

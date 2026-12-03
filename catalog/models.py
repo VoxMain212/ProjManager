@@ -87,10 +87,19 @@ def attachment_path(instance, filename):
 
 
 class Attachment(models.Model):
-    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='attachments')
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='attachments', null=True, blank=True)
+    invoice = models.ForeignKey('Invoice', on_delete=models.CASCADE, related_name='attachments', null=True, blank=True)
+    payment = models.ForeignKey('Payment', on_delete=models.CASCADE, related_name='attachments', null=True, blank=True)
     file = models.FileField(upload_to=attachment_path, max_length=255)
     original_name = models.CharField('Имя файла', max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=(models.Q(document__isnull=False, invoice__isnull=True, payment__isnull=True) | models.Q(document__isnull=True, invoice__isnull=False, payment__isnull=True) | models.Q(document__isnull=True, invoice__isnull=True, payment__isnull=False)), name='attachment_exactly_one_owner')]
+
+    @property
+    def owner(self):
+        return self.document or self.invoice or self.payment
 
 
 class Invoice(models.Model):

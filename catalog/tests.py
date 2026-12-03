@@ -120,3 +120,20 @@ class DocumentFinanceTests(TestCase):
         self.assertEqual(response.status_code, 200)
         invoice.refresh_from_db()
         self.assertEqual(invoice.customer_id, self.customer.pk)
+
+    def test_finance_attachment_can_be_added_and_replaced(self):
+        invoice = Invoice.objects.create(customer=self.customer, number='42')
+        self.client.post(reverse('finance_attachment_add', args=['invoice', invoice.pk]), {'file': SimpleUploadedFile('invoice.pdf', b'old')})
+        attachment = invoice.attachments.get()
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(reverse('attachment_replace', args=[attachment.pk]), {'file': SimpleUploadedFile('new.pdf', b'new')})
+        self.assertRedirects(response, invoice.get_absolute_url())
+        attachment.refresh_from_db()
+        self.assertEqual(attachment.original_name, 'new.pdf')
+        self.assertContains(self.client.get(reverse('search'), {'q': 'new.pdf'}), 'new.pdf')
+
+    def test_backup_status_requires_staff(self):
+        self.assertEqual(self.client.get(reverse('backup_status')).status_code, 302)
+        self.user.is_staff = True
+        self.user.save()
+        self.assertEqual(self.client.get(reverse('backup_status')).status_code, 200)

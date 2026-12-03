@@ -31,4 +31,6 @@ urlpatterns += [
     path('payments/<int:pk>/', views.PaymentDetail.as_view(), name='payment_detail'),
     path('payments/<int:pk>/edit/', views.PaymentUpdate.as_view(), name='payment_edit'),
     path('search/', views.search, name='search'),
+    path('settings/backups/', views.backup_status, name='backup_status'),
+    path('finance/<str:kind>/<int:pk>/files/', views.finance_attachment_add, name='finance_attachment_add'),
 ]
