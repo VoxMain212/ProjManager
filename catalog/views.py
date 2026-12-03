@@ -72,3 +72,216 @@ def archive(request, kind, pk):
     obj.save(update_fields=['archived', 'updated_at'])
     messages.success(request, 'Запись восстановлена.' if not obj.archived else 'Запись перемещена в архив.')
     return redirect(obj.get_absolute_url() if not obj.archived else reverse_lazy('customer_list'))
+
+from pathlib import Path
+from django.conf import settings
+from django.core.files.storage import default_storage
+from django.http import FileResponse, Http404
+from django.db import transaction
+from .forms import AttachmentForm, DocumentForm, InvoiceForm, PaymentForm, TagForm
+from .models import Attachment, Document, Invoice, Payment, Tag
+
+
+class DocumentList(LoginRequiredMixin, ListView):
+    model = Document
+    template_name = 'catalog/document_list.html'
+    context_object_name = 'documents'
+
+    def get_queryset(self):
+        qs = Document.objects.select_related('customer', 'project').prefetch_related('tags').filter(customer__archived=False).exclude(project__archived=True)
+        project = self.request.GET.get('project', '')
+        tag = self.request.GET.get('tag', '')
+        if project.isdigit():
+            qs = qs.filter(project_id=int(project))
+        if tag.isdigit():
+            qs = qs.filter(tags__pk=int(tag))
+        return qs
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(**kwargs, tags=Tag.objects.all())
+
+
+class DocumentDetail(LoginRequiredMixin, DetailView):
+    model = Document
+    template_name = 'catalog/document_detail.html'
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(**kwargs, attachment_form=AttachmentForm())
+
+
+class DocumentCreate(LoginRequiredMixin, CreateView):
+    model = Document
+    form_class = DocumentForm
+    template_name = 'catalog/form.html'
+    extra_context = {'heading': 'Новый документ'}
+
+    def get_initial(self):
+        initial = {}
+        project = Project.objects.filter(pk=self.request.GET.get('project', '')).first() if self.request.GET.get('project', '').isdigit() else None
+        if project:
+            initial.update(customer=project.customer_id, project=project.pk)
+        return initial
+
+
+class DocumentUpdate(LoginRequiredMixin, UpdateView):
+    model = Document
+    form_class = DocumentForm
+    template_name = 'catalog/form.html'
+    extra_context = {'heading': 'Изменить документ'}
+
+
+@login_required
+@require_POST
+def attachment_add(request, pk):
+    document = get_object_or_404(Document, pk=pk)
+    form = AttachmentForm(request.POST, request.FILES)
+    if form.is_valid():
+        f = form.cleaned_data['file']
+        Attachment.objects.create(document=document, file=f, original_name=Path(f.name).name[:255])
+        messages.success(request, 'Файл загружен.')
+    else:
+        messages.error(request, 'Не удалось загрузить файл: ' + '; '.join(form.errors.get('file', [])))
+    return redirect(document)
+
+
+@login_required
+def attachment_open(request, pk):
+    attachment = get_object_or_404(Attachment, pk=pk)
+    suffix = Path(attachment.original_name).suffix.lower()
+    inline_types = {'.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.txt': 'text/plain; charset=utf-8'}
+    inline = request.GET.get('view') == '1' and suffix in inline_types
+    try:
+        response = FileResponse(attachment.file.open('rb'), as_attachment=not inline, filename=attachment.original_name, content_type=inline_types.get(suffix, 'application/octet-stream') if inline else 'application/octet-stream')
+    except FileNotFoundError:
+        raise Http404('Файл недоступен')
+    response['X-Content-Type-Options'] = 'nosniff'
+    response['Content-Security-Policy'] = "default-src 'none'; sandbox"
+    return response
+
+
+@login_required
+@require_POST
+def attachment_delete(request, pk):
+    attachment = get_object_or_404(Attachment, pk=pk)
+    document = attachment.document
+    name = attachment.file.name
+    with transaction.atomic():
+        attachment.delete()
+        transaction.on_commit(lambda: default_storage.delete(name), robust=True)
+    messages.success(request, 'Файл удалён.')
+    return redirect(document)
+
+
+@login_required
+@require_POST
+def attachment_replace(request, pk):
+    attachment = get_object_or_404(Attachment, pk=pk)
+    form = AttachmentForm(request.POST, request.FILES)
+    if not form.is_valid():
+        messages.error(request, 'Не удалось заменить файл: ' + '; '.join(form.errors.get('file', [])))
+        return redirect(attachment.document)
+    old_name = attachment.file.name
+    uploaded = form.cleaned_data['file']
+    attachment.file = uploaded
+    attachment.original_name = Path(uploaded.name).name[:255]
+    try:
+        with transaction.atomic():
+            attachment.save()
+            transaction.on_commit(lambda: default_storage.delete(old_name), robust=True)
+    except Exception:
+        if attachment.file.name != old_name:
+            default_storage.delete(attachment.file.name)
+        raise
+    messages.success(request, 'Файл заменён.')
+    return redirect(attachment.document)
+
+
+class InvoiceList(LoginRequiredMixin, ListView):
+    model = Invoice
+    template_name = 'catalog/finance_list.html'
+    context_object_name = 'items'
+    extra_context = {'kind': 'invoices', 'heading': 'Счета'}
+
+
+class PaymentList(LoginRequiredMixin, ListView):
+    model = Payment
+    template_name = 'catalog/finance_list.html'
+    context_object_name = 'items'
+    extra_context = {'kind': 'payments', 'heading': 'Оплаты'}
+
+
+class InvoiceCreate(LoginRequiredMixin, CreateView):
+    model = Invoice
+    form_class = InvoiceForm
+    template_name = 'catalog/form.html'
+    extra_context = {'heading': 'Новый счёт'}
+
+
+class PaymentCreate(LoginRequiredMixin, CreateView):
+    model = Payment
+    form_class = PaymentForm
+    template_name = 'catalog/form.html'
+    extra_context = {'heading': 'Новая оплата'}
+
+    def get_initial(self):
+        invoice_id = self.request.GET.get('invoice', '')
+        invoice = Invoice.objects.filter(pk=invoice_id).first() if invoice_id.isdigit() else None
+        return {'invoice': invoice.pk, 'customer': invoice.customer_id} if invoice else {}
+
+
+class InvoiceDetail(LoginRequiredMixin, DetailView):
+    model = Invoice
+    template_name = 'catalog/invoice_detail.html'
+
+
+class PaymentDetail(LoginRequiredMixin, DetailView):
+    model = Payment
+    template_name = 'catalog/payment_detail.html'
+
+
+class InvoiceUpdate(LoginRequiredMixin, UpdateView):
+    model = Invoice
+    form_class = InvoiceForm
+    template_name = 'catalog/form.html'
+    extra_context = {'heading': 'Изменить счёт'}
+
+
+class PaymentUpdate(LoginRequiredMixin, UpdateView):
+    model = Payment
+    form_class = PaymentForm
+    template_name = 'catalog/form.html'
+    extra_context = {'heading': 'Изменить оплату'}
+
+
+class TagCreate(LoginRequiredMixin, CreateView):
+    model = Tag
+    form_class = TagForm
+    template_name = 'catalog/form.html'
+    extra_context = {'heading': 'Новый тег'}
+    success_url = reverse_lazy('document_list')
+
+
+@login_required
+def search(request):
+    query = request.GET.get('q', '').strip()
+    words = query.casefold().replace('ё', 'е').split()
+    def matches(*values):
+        text = ' '.join(str(v or '') for v in values).casefold().replace('ё', 'е')
+        return bool(words) and all(word in text for word in words)
+    results = []
+    if words:
+        for c in Customer.objects.filter(archived=False):
+            if matches(c.name, c.notes): results.append(('Заказчик', c.name, '', c.get_absolute_url()))
+        for p in Project.objects.filter(archived=False, customer__archived=False).select_related('customer'):
+            if matches(p.name, p.code, p.address, p.description): results.append(('Проект', p.name, p.customer.name, p.get_absolute_url()))
+        for d in Document.objects.filter(customer__archived=False).exclude(project__archived=True).select_related('customer', 'project').prefetch_related('tags', 'attachments'):
+            if matches(d.title, d.number, d.description, ' '.join(t.name for t in d.tags.all())):
+                results.append(('Документ', d.title, str(d.customer), d.get_absolute_url()))
+            for f in d.attachments.all():
+                if matches(f.original_name): results.append(('Файл', f.original_name, d.title, d.get_absolute_url()))
+        for i in Invoice.objects.select_related('customer'):
+            if matches(i.number, i.notes): results.append(('Счёт', str(i), str(i.customer), i.get_absolute_url()))
+        for p in Payment.objects.select_related('customer'):
+            if matches(p.notes): results.append(('Оплата', str(p), str(p.customer), p.get_absolute_url()))
+    from django.shortcuts import render
+    return render(request, 'catalog/search.html', {'query': query, 'results': results})

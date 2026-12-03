@@ -43,3 +43,98 @@ class Project(models.Model):
 
     def get_absolute_url(self):
         return reverse('project_detail', args=[self.pk])
+
+
+class Tag(models.Model):
+    name = models.CharField('Название', max_length=80, unique=True)
+
+    class Meta:
+        ordering = ['name']
+        verbose_name = 'тег'
+        verbose_name_plural = 'теги'
+
+    def __str__(self):
+        return self.name
+
+
+class Document(models.Model):
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='documents', verbose_name='Заказчик')
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name='documents', verbose_name='Проект', blank=True, null=True)
+    title = models.CharField('Название', max_length=255)
+    number = models.CharField('Номер', max_length=100, blank=True)
+    date = models.DateField('Дата', blank=True, null=True)
+    description = models.TextField('Описание', blank=True)
+    tags = models.ManyToManyField(Tag, blank=True, verbose_name='Теги')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at', '-pk']
+        verbose_name = 'документ'
+        verbose_name_plural = 'документы'
+
+    def __str__(self):
+        return self.title
+
+    def get_absolute_url(self):
+        return reverse('document_detail', args=[self.pk])
+
+
+def attachment_path(instance, filename):
+    from pathlib import Path
+    from uuid import uuid4
+    return f'documents/{uuid4().hex}{Path(filename).suffix.lower()}'
+
+
+class Attachment(models.Model):
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name='attachments')
+    file = models.FileField(upload_to=attachment_path, max_length=255)
+    original_name = models.CharField('Имя файла', max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class Invoice(models.Model):
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='invoices', verbose_name='Заказчик')
+    project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name='invoices', verbose_name='Проект', blank=True, null=True)
+    number = models.CharField('Номер', max_length=100, blank=True)
+    date = models.DateField('Дата', blank=True, null=True)
+    amount_kopecks = models.BigIntegerField('Сумма в копейках', blank=True, null=True)
+    notes = models.TextField('Примечание', blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def get_absolute_url(self):
+        return reverse('invoice_detail', args=[self.pk])
+
+    @property
+    def amount_rubles(self):
+        from decimal import Decimal
+        return None if self.amount_kopecks is None else Decimal(self.amount_kopecks) / 100
+
+    def __str__(self):
+        return f'Счёт {self.number or "без номера"}'
+
+
+class Payment(models.Model):
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='payments', verbose_name='Заказчик')
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name='payments', verbose_name='Счёт', blank=True, null=True)
+    date = models.DateField('Дата')
+    amount_kopecks = models.BigIntegerField('Сумма в копейках', blank=True, null=True)
+    notes = models.TextField('Примечание', blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-date', '-pk']
+
+    def get_absolute_url(self):
+        return reverse('payment_detail', args=[self.pk])
+
+    @property
+    def amount_rubles(self):
+        from decimal import Decimal
+        return None if self.amount_kopecks is None else Decimal(self.amount_kopecks) / 100
+
+    def __str__(self):
+        return f'Оплата от {self.date:%d.%m.%Y}'

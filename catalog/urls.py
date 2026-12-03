@@ -11,3 +11,24 @@ urlpatterns = [
     path('projects/<int:pk>/edit/', views.ProjectUpdate.as_view(), name='project_edit'),
     path('archive/<str:kind>/<int:pk>/', views.archive, name='archive'),
 ]
+
+urlpatterns += [
+    path('documents/', views.DocumentList.as_view(), name='document_list'),
+    path('documents/new/', views.DocumentCreate.as_view(), name='document_create'),
+    path('documents/<int:pk>/', views.DocumentDetail.as_view(), name='document_detail'),
+    path('documents/<int:pk>/edit/', views.DocumentUpdate.as_view(), name='document_edit'),
+    path('documents/<int:pk>/files/', views.attachment_add, name='attachment_add'),
+    path('files/<int:pk>/', views.attachment_open, name='attachment_open'),
+    path('files/<int:pk>/delete/', views.attachment_delete, name='attachment_delete'),
+    path('files/<int:pk>/replace/', views.attachment_replace, name='attachment_replace'),
+    path('tags/new/', views.TagCreate.as_view(), name='tag_create'),
+    path('invoices/', views.InvoiceList.as_view(), name='invoice_list'),
+    path('invoices/new/', views.InvoiceCreate.as_view(), name='invoice_create'),
+    path('invoices/<int:pk>/', views.InvoiceDetail.as_view(), name='invoice_detail'),
+    path('invoices/<int:pk>/edit/', views.InvoiceUpdate.as_view(), name='invoice_edit'),
+    path('payments/', views.PaymentList.as_view(), name='payment_list'),
+    path('payments/new/', views.PaymentCreate.as_view(), name='payment_create'),
+    path('payments/<int:pk>/', views.PaymentDetail.as_view(), name='payment_detail'),
+    path('payments/<int:pk>/edit/', views.PaymentUpdate.as_view(), name='payment_edit'),
+    path('search/', views.search, name='search'),
+]

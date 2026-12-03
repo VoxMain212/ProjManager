@@ -39,3 +39,84 @@ class CatalogTests(TestCase):
         self.client.force_login(self.user)
         self.client.post(reverse('project_create'), {'customer': self.customer.pk, 'name': 'Школа'})
         self.assertFalse(Project.objects.exists())
+
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from tempfile import TemporaryDirectory
+from .models import Attachment, Document, Invoice, Payment, Tag
+
+
+class DocumentFinanceTests(TestCase):
+    def setUp(self):
+        self.storage = TemporaryDirectory()
+        self.override = override_settings(MEDIA_ROOT=self.storage.name)
+        self.override.enable()
+        self.addCleanup(self.override.disable)
+        self.addCleanup(self.storage.cleanup)
+        self.user = get_user_model().objects.create_user(username='worker', password='complex-test-password')
+        self.client.force_login(self.user)
+        self.customer = Customer.objects.create(name='Заказчик')
+        self.other = Customer.objects.create(name='Другой заказчик')
+        self.project = Project.objects.create(customer=self.customer, name='Школа')
+        self.document = Document.objects.create(customer=self.customer, project=self.project, title='Договор')
+
+    def test_project_must_belong_to_customer(self):
+        response = self.client.post(reverse('document_create'), {'customer': self.other.pk, 'project': self.project.pk, 'title': 'Акт'})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Document.objects.filter(title='Акт').exists())
+
+    def test_upload_download_replace_delete(self):
+        url = reverse('attachment_add', args=[self.document.pk])
+        self.client.post(url, {'file': SimpleUploadedFile('old.pdf', b'old')})
+        attachment = Attachment.objects.get()
+        response = self.client.get(reverse('attachment_open', args=[attachment.pk]))
+        self.assertEqual(b''.join(response.streaming_content), b'old')
+        old_path = attachment.file.path
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse('attachment_replace', args=[attachment.pk]), {'file': SimpleUploadedFile('new.pdf', b'new')})
+        attachment.refresh_from_db()
+        self.assertEqual(attachment.original_name, 'new.pdf')
+        self.assertFalse(__import__('os').path.exists(old_path))
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse('attachment_delete', args=[attachment.pk]))
+        self.assertFalse(Attachment.objects.exists())
+        self.assertTrue(Document.objects.filter(pk=self.document.pk).exists())
+
+    def test_disallowed_file_is_rejected(self):
+        self.client.post(reverse('attachment_add', args=[self.document.pk]), {'file': SimpleUploadedFile('bad.html', b'<script>bad</script>')})
+        self.assertFalse(Attachment.objects.exists())
+
+    def test_russian_search_case_and_yo(self):
+        self.document.title = 'Отчёт по школе'
+        self.document.save()
+        response = self.client.get(reverse('search'), {'q': 'ОТЧЕТ ШКОЛЕ'})
+        self.assertContains(response, 'Отчёт по школе')
+
+    def test_finance_amount_and_customer_check(self):
+        response = self.client.post(reverse('invoice_create'), {'customer': self.customer.pk, 'project': self.project.pk, 'number': '42', 'amount': '125.30'})
+        self.assertEqual(response.status_code, 302)
+        invoice = Invoice.objects.get()
+        self.assertEqual(invoice.amount_kopecks, 12530)
+        self.client.post(reverse('payment_create'), {'customer': self.other.pk, 'invoice': invoice.pk, 'date': '2026-12-01', 'amount': '10'})
+        self.assertFalse(Payment.objects.exists())
+
+    def test_file_requires_login(self):
+        self.client.post(reverse('attachment_add', args=[self.document.pk]), {'file': SimpleUploadedFile('doc.pdf', b'test')})
+        file_id = Attachment.objects.get().pk
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse('attachment_open', args=[file_id])).status_code, 302)
+
+    def test_project_customer_change_cannot_break_document_link(self):
+        response = self.client.post(reverse('project_edit', args=[self.project.pk]), {'customer': self.other.pk, 'name': 'Школа'})
+        self.assertEqual(response.status_code, 200)
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.customer_id, self.customer.pk)
+
+    def test_invoice_customer_change_cannot_break_payment_link(self):
+        invoice = Invoice.objects.create(customer=self.customer, number='42')
+        Payment.objects.create(customer=self.customer, invoice=invoice, date='2026-12-01')
+        response = self.client.post(reverse('invoice_edit', args=[invoice.pk]), {'customer': self.other.pk, 'number': '42'})
+        self.assertEqual(response.status_code, 200)
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.customer_id, self.customer.pk)
