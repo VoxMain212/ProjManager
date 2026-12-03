@@ -1,3 +1,5 @@
 Django==5.2.20
 waitress==3.0.2
 filelock==3.32.7
+whitenoise==6.12.0
+tzdata==2026.6

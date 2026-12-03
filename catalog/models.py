@@ -147,3 +147,12 @@ class Payment(models.Model):
 
     def __str__(self):
         return f'Оплата от {self.date:%d.%m.%Y}'
+
+
+class ProjectLink(models.Model):
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='links')
+    title = models.CharField('Название', max_length=160)
+    path = models.CharField('Путь или адрес', max_length=1000)
+
+    class Meta:
+        ordering = ['title', 'pk']

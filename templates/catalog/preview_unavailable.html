@@ -1,0 +1,1 @@
+{% extends 'base.html' %}{% block content %}<h1>Просмотр недоступен</h1><p>{{ reason }}</p><p>Оригинал файла можно скачать и открыть на компьютере.</p><a class="button" href="{% url 'attachment_open' attachment.pk %}">Скачать файл</a>{% endblock %}

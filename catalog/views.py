@@ -96,10 +96,22 @@ class DocumentList(LoginRequiredMixin, ListView):
             qs = qs.filter(project_id=int(project))
         if tag.isdigit():
             qs = qs.filter(tags__pk=int(tag))
+        customer = self.request.GET.get('customer', '')
+        if customer.isdigit():
+            qs = qs.filter(customer_id=int(customer))
+        date_from = self.request.GET.get('date_from', '')
+        date_to = self.request.GET.get('date_to', '')
+        from datetime import date
+        for value, lookup in ((date_from, 'date__gte'), (date_to, 'date__lte')):
+            try:
+                if value:
+                    qs = qs.filter(**{lookup: date.fromisoformat(value)})
+            except ValueError:
+                pass
         return qs
 
     def get_context_data(self, **kwargs):
-        return super().get_context_data(**kwargs, tags=Tag.objects.all())
+        return super().get_context_data(**kwargs, tags=Tag.objects.all(), customers=Customer.objects.filter(archived=False), projects=Project.objects.filter(archived=False, customer__archived=False))
 
 
 class DocumentDetail(LoginRequiredMixin, DetailView):
@@ -150,6 +162,9 @@ def attachment_add(request, pk):
 def attachment_open(request, pk):
     attachment = get_object_or_404(Attachment, pk=pk)
     suffix = Path(attachment.original_name).suffix.lower()
+    if request.GET.get('view') == '1' and suffix in {'.doc', '.docx', '.xls', '.xlsx'}:
+        from .preview import office_preview
+        return office_preview(request, attachment)
     inline_types = {'.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.txt': 'text/plain; charset=utf-8'}
     inline = request.GET.get('view') == '1' and suffix in inline_types
     try:
@@ -218,6 +233,11 @@ class InvoiceCreate(LoginRequiredMixin, CreateView):
     template_name = 'catalog/form.html'
     extra_context = {'heading': 'Новый счёт'}
 
+    def get_initial(self):
+        project_id = self.request.GET.get('project', '')
+        project = Project.objects.filter(pk=project_id).first() if project_id.isdigit() else None
+        return {'project': project.pk, 'customer': project.customer_id} if project else {}
+
 
 class PaymentCreate(LoginRequiredMixin, CreateView):
     model = Payment
@@ -274,8 +294,9 @@ def search(request):
     if words:
         for c in Customer.objects.filter(archived=False):
             if matches(c.name, c.notes): results.append(('Заказчик', c.name, '', c.get_absolute_url()))
-        for p in Project.objects.filter(archived=False, customer__archived=False).select_related('customer'):
-            if matches(p.name, p.code, p.address, p.description): results.append(('Проект', p.name, p.customer.name, p.get_absolute_url()))
+        for p in Project.objects.filter(archived=False, customer__archived=False).select_related('customer').prefetch_related('links'):
+            link_text = ' '.join(f'{link.title} {link.path}' for link in p.links.all())
+            if matches(p.name, p.code, p.address, p.description, p.folder_path, link_text): results.append(('Проект', p.name, p.customer.name, p.get_absolute_url()))
         for d in Document.objects.filter(customer__archived=False).exclude(project__archived=True).select_related('customer', 'project').prefetch_related('tags', 'attachments'):
             if matches(d.title, d.number, d.description, ' '.join(t.name for t in d.tags.all())):
                 results.append(('Документ', d.title, str(d.customer), d.get_absolute_url()))
@@ -287,8 +308,11 @@ def search(request):
             if matches(i.number, i.notes): results.append(('Счёт', str(i), str(i.customer), i.get_absolute_url()))
         for p in Payment.objects.select_related('customer'):
             if matches(p.notes): results.append(('Оплата', str(p), str(p.customer), p.get_absolute_url()))
+    selected_type = request.GET.get('type', '')
+    if selected_type:
+        results = [result for result in results if result[0] == selected_type]
     from django.shortcuts import render
-    return render(request, 'catalog/search.html', {'query': query, 'results': results})
+    return render(request, 'catalog/search.html', {'query': query, 'results': results, 'selected_type': selected_type})
 
 
 @login_required
@@ -327,3 +351,63 @@ def backup_status(request):
     copies = sorted(directory.glob('backup-*.zip'), reverse=True) if directory.exists() else []
     usage = shutil.disk_usage(directory if directory.exists() else settings.BASE_DIR)
     return render(request, 'catalog/backup_status.html', {'status': status, 'copies': copies, 'total_size': sum(p.stat().st_size for p in copies), 'free_space': usage.free})
+
+
+from .forms import ProjectLinkForm
+from .models import ProjectLink
+
+
+@login_required
+def project_link_add(request, pk):
+    from django.shortcuts import render
+    project = get_object_or_404(Project, pk=pk)
+    form = ProjectLinkForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        link = form.save(commit=False)
+        link.project = project
+        link.save()
+        messages.success(request, 'Ссылка добавлена.')
+        return redirect(project)
+    return render(request, 'catalog/form.html', {'form': form, 'heading': 'Новая ссылка', 'cancel_url': project.get_absolute_url()})
+
+
+@login_required
+@require_POST
+def project_link_delete(request, pk):
+    link = get_object_or_404(ProjectLink, pk=pk)
+    project = link.project
+    link.delete()
+    messages.success(request, 'Ссылка удалена. Файлы в папке не изменены.')
+    return redirect(project)
+
+
+@login_required
+@require_POST
+def document_delete(request, pk):
+    document = get_object_or_404(Document, pk=pk)
+    with mutation_lock(), transaction.atomic():
+        names = list(document.attachments.values_list('file', flat=True))
+        document.delete()
+        for name in names:
+            transaction.on_commit(lambda name=name: default_storage.delete(name), robust=True)
+    messages.success(request, 'Документ и его загруженные файлы удалены.')
+    return redirect('document_list')
+
+
+@login_required
+@require_POST
+def finance_delete(request, kind, pk):
+    model = {'invoice': Invoice, 'payment': Payment}.get(kind)
+    if model is None:
+        raise Http404
+    item = get_object_or_404(model, pk=pk)
+    if kind == 'invoice' and item.payments.exists():
+        messages.error(request, 'Сначала отвяжите или удалите связанные оплаты.')
+        return redirect(item)
+    with mutation_lock(), transaction.atomic():
+        names = list(item.attachments.values_list('file', flat=True))
+        item.delete()
+        for name in names:
+            transaction.on_commit(lambda name=name: default_storage.delete(name), robust=True)
+    messages.success(request, 'Запись и её файлы удалены.')
+    return redirect('invoice_list' if kind == 'invoice' else 'payment_list')

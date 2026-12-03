@@ -114,3 +114,12 @@ class TagForm(forms.ModelForm):
         if Tag.objects.filter(name__iexact=name).exists() or any(tag.name.casefold() == name.casefold() for tag in Tag.objects.all()):
             raise forms.ValidationError('Такой тег уже существует.')
         return name
+
+
+from .models import ProjectLink
+
+
+class ProjectLinkForm(forms.ModelForm):
+    class Meta:
+        model = ProjectLink
+        fields = ['title', 'path']

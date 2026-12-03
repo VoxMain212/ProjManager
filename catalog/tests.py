@@ -137,3 +137,54 @@ class DocumentFinanceTests(TestCase):
         self.user.is_staff = True
         self.user.save()
         self.assertEqual(self.client.get(reverse('backup_status')).status_code, 200)
+
+    def test_office_preview_has_download_fallback(self):
+        from unittest.mock import patch
+        self.client.post(reverse('attachment_add', args=[self.document.pk]), {'file': SimpleUploadedFile('example.docx', b'dummy')})
+        attachment = self.document.attachments.get()
+        with patch('catalog.preview.shutil.which', return_value=None), patch.dict('os.environ', {'PROJMANAGER_SOFFICE': ''}):
+            response = self.client.get(reverse('attachment_open', args=[attachment.pk]) + '?view=1')
+        self.assertContains(response, 'Скачать файл')
+
+    def test_project_link_and_document_delete(self):
+        from .models import ProjectLink
+        self.client.post(reverse('project_link_add', args=[self.project.pk]), {'title': 'Папка', 'path': r'\\server\project'})
+        self.assertTrue(ProjectLink.objects.filter(project=self.project).exists())
+        self.client.post(reverse('attachment_add', args=[self.document.pk]), {'file': SimpleUploadedFile('example.pdf', b'dummy')})
+        attachment_path = self.document.attachments.get().file.path
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse('document_delete', args=[self.document.pk]))
+        self.assertFalse(Document.objects.filter(pk=self.document.pk).exists())
+        self.assertFalse(__import__('os').path.exists(attachment_path))
+
+    def test_invoice_deletion_is_blocked_by_linked_payment(self):
+        invoice = Invoice.objects.create(customer=self.customer, number='42')
+        payment = Payment.objects.create(customer=self.customer, invoice=invoice, date='2026-12-01')
+        self.client.post(reverse('finance_delete', args=['invoice', invoice.pk]))
+        self.assertTrue(Invoice.objects.filter(pk=invoice.pk).exists())
+        self.client.post(reverse('finance_delete', args=['payment', payment.pk]))
+        self.client.post(reverse('finance_delete', args=['invoice', invoice.pk]))
+        self.assertFalse(Invoice.objects.filter(pk=invoice.pk).exists())
+
+    def test_document_filter_by_customer_and_project(self):
+        Document.objects.create(customer=self.other, title='Другой документ')
+        response = self.client.get(reverse('document_list'), {'customer': self.customer.pk, 'project': self.project.pk})
+        self.assertContains(response, self.document.title)
+        self.assertNotContains(response, 'Другой документ')
+
+    def test_search_finds_project_folder_links(self):
+        from .models import ProjectLink
+        ProjectLink.objects.create(project=self.project, title='Архив чертежей', path=r'\\server\drawings')
+        self.assertContains(self.client.get(reverse('search'), {'q': 'ЧЕРТЕЖЕЙ'}), self.project.name)
+
+    def test_office_preview_converts_when_available(self):
+        from unittest.mock import patch
+        from pathlib import Path
+        self.client.post(reverse('attachment_add', args=[self.document.pk]), {'file': SimpleUploadedFile('example.docx', b'dummy')})
+        attachment = self.document.attachments.get()
+        def convert(command, **kwargs):
+            Path(command[command.index('--outdir') + 1], 'document.pdf').write_bytes(b'%PDF-preview')
+        with patch('catalog.preview.subprocess.run', side_effect=convert), patch.dict('os.environ', {'PROJMANAGER_SOFFICE': '/fake/soffice'}):
+            response = self.client.get(reverse('attachment_open', args=[attachment.pk]) + '?view=1')
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        self.assertEqual(b''.join(response.streaming_content), b'%PDF-preview')
