@@ -83,9 +83,14 @@ class DocumentFinanceTests(TestCase):
         self.assertFalse(Attachment.objects.exists())
         self.assertTrue(Document.objects.filter(pk=self.document.pk).exists())
 
-    def test_disallowed_file_is_rejected(self):
-        self.client.post(reverse('attachment_add', args=[self.document.pk]), {'file': SimpleUploadedFile('bad.html', b'<script>bad</script>')})
-        self.assertFalse(Attachment.objects.exists())
+    def test_arbitrary_file_is_downloaded_as_attachment(self):
+        content = b'<script>example</script>'
+        self.client.post(reverse('attachment_add', args=[self.document.pk]), {'file': SimpleUploadedFile('example.html', content)})
+        attachment = Attachment.objects.get()
+        response = self.client.get(reverse('attachment_open', args=[attachment.pk]) + '?view=1')
+        self.assertEqual(b''.join(response.streaming_content), content)
+        self.assertIn('attachment', response['Content-Disposition'])
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
 
     def test_russian_search_case_and_yo(self):
         self.document.title = 'Отчёт по школе'

@@ -95,10 +95,7 @@ class AttachmentForm(forms.Form):
     file = forms.FileField(label='Файл')
 
     def clean_file(self):
-        from pathlib import Path
         value = self.cleaned_data['file']
-        if Path(value.name).suffix.lower() not in {'.pdf', '.doc', '.docx', '.xls', '.xlsx', '.png', '.jpg', '.jpeg', '.txt'}:
-            raise forms.ValidationError('Допустимы PDF, Word, Excel, изображения и текстовые файлы.')
         if value.size > 50 * 1024 * 1024:
             raise forms.ValidationError('Размер файла не должен превышать 50 МБ.')
         return value
