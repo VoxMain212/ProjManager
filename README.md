@@ -51,3 +51,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-schedule.p
 В активированном виртуальном окружении: `python manage.py migrate`, `python manage.py createsuperuser`, `python manage.py runserver`. Тесты: `python manage.py test`. Встроенный сервер Django предназначен для разработки.
 
 Документация: [функциональный проект](PROJECT_DESIGN.md), [архитектура](docs/ARCHITECTURE.md), [модель данных](docs/DATA_MODEL.md), [интерфейс](docs/UI_DETAILED.md), [план](docs/ROADMAP.md).
+
+## Лицензия
+
+Проект распространяется на условиях [MIT License](LICENSE).

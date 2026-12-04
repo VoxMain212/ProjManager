@@ -7,3 +7,5 @@ staticfiles/
 *.log
 
 backups/
+
+venv/
