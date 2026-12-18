@@ -30,6 +30,11 @@ class ProjectWorkCardTests(TestCase):
         self.assertRedirects(response, self.project.get_absolute_url())
         self.project.refresh_from_db()
         self.assertEqual(self.project.due_date, yesterday)
+        self.assertEqual(self.project.stage, Project.Stage.IN_PROGRESS)
+        self.assertEqual(self.project.responsible, 'Анна Смирнова')
+        self.assertEqual(self.project.next_deliverable, 'Комплект КР')
+        self.assertEqual(self.project.blocker, 'Не получены исходные данные')
+        self.assertEqual(self.project.status, 'Старый статус')
         response = self.client.get(self.project.get_absolute_url())
         for label in ('Просрочено', 'В работе', 'Анна Смирнова', 'Комплект КР',
                       'Не получены исходные данные', 'Старый статус'):
