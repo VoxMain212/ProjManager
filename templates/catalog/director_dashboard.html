@@ -40,7 +40,7 @@
         <tr>
           <td data-label="Проект и этап"><a href="{{ project.get_absolute_url }}">{{ project }}</a><br>{{ project.customer }}{% if project.stage %} · {{ project.get_stage_display }}{% endif %}</td>
           <td data-label="Ответственный">{{ project.responsible|default:"—" }}</td>
-          <td data-label="Ближайшая выдача">{{ project.next_deliverable|default:"—" }}</td>
+          <td data-label="Ближайшая выдача">{{ project.next_deliverable|default:"Выдача не указана" }}</td>
           <td data-label="Срок">{{ project.due_date|date:"d.m.Y"|default:"—" }}{% if project.due_date and project.due_date < today %}<br><strong>Просрочено</strong>{% endif %}</td>
           <td data-label="Блокер">{{ project.blocker|default:"—" }}</td>
         </tr>

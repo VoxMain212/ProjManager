@@ -39,6 +39,8 @@ class ProjectWorkCardTests(TestCase):
         for label in ('Просрочено', 'В работе', 'Анна Смирнова', 'Комплект КР',
                       'Не получены исходные данные', 'Старый статус'):
             self.assertContains(response, label)
+        # Both the customer list of projects and the sidebar tree identify the same overdue project.
+        self.assertContains(self.client.get(self.customer.get_absolute_url()), 'class="tag error">Просрочено', count=2)
         self.assertContains(self.client.get(edit_url), f'value="{yesterday.isoformat()}"')
 
     def test_overdue_boundaries(self):

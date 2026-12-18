@@ -50,9 +50,14 @@ class DirectorDashboardTests(TestCase):
         response = self.visit()
         self.assertEqual(list(response.context['page_obj']), [monday, today, sunday])
         self.assertContains(response, monday.get_absolute_url())
-        self.assertContains(response, 'Просрочено', count=1)
+        self.assertContains(response, "<strong>Просрочено</strong>", count=1)
         self.assertEqual(list(self.visit('overdue').context['page_obj']), [last_week, monday])
         self.assertEqual(list(self.visit('blockers').context['page_obj']), [monday, no_deadline])
+
+    def test_week_explains_deadline_without_named_deliverable(self):
+        self.login()
+        self.project("Without deliverable", self.today)
+        self.assertContains(self.visit(), "Выдача не указана")
 
     def test_incomplete_finance_details_and_linked_payments(self):
         self.login()

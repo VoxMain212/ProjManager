@@ -38,7 +38,7 @@
           <div class="branch">
             <a href="{{ client.get_absolute_url }}" {% if 'customer_' in page and object.pk == client.pk %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#doc"/></svg>Карточка заказчика</a>
             {% for project in client.projects.all %}
-              <a href="{{ project.get_absolute_url }}" {% if 'project_' in page and object.pk == project.pk or object.project_id == project.pk %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>{{ project.name }}</a>
+              <a href="{{ project.get_absolute_url }}" {% if 'project_' in page and object.pk == project.pk or object.project_id == project.pk %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>{{ project.name }}{% if project.is_overdue %} <strong class="tag error">Просрочено</strong>{% endif %}</a>
             {% endfor %}
           </div>
         </details>
