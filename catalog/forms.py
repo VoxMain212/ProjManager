@@ -12,7 +12,14 @@ class CustomerForm(forms.ModelForm):
 class ProjectForm(forms.ModelForm):
     class Meta:
         model = Project
-        fields = ['customer', 'name', 'code', 'address', 'status', 'folder_path', 'description']
+        fields = [
+            'customer', 'name', 'code', 'address', 'status', 'stage', 'responsible',
+            'next_deliverable', 'due_date', 'blocker', 'folder_path', 'description',
+        ]
+        widgets = {
+            'due_date': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}),
+            'blocker': forms.Textarea(attrs={'rows': 3}),
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -1,5 +1,6 @@
 from django.db import models
 from django.urls import reverse
+from django.utils import timezone
 
 
 class Customer(models.Model):
@@ -22,12 +23,23 @@ class Customer(models.Model):
 
 
 class Project(models.Model):
+    class Stage(models.TextChoices):
+        PLANNED = 'planned', 'Подготовка'
+        IN_PROGRESS = 'in_progress', 'В работе'
+        REVIEW = 'review', 'На проверке'
+        COMPLETE = 'complete', 'Завершён'
+
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='projects', verbose_name='Заказчик')
     name = models.CharField('Название', max_length=255)
     code = models.CharField('Код', max_length=100, blank=True)
     address = models.CharField('Адрес объекта', max_length=500, blank=True)
     description = models.TextField('Описание', blank=True)
     status = models.CharField('Статус', max_length=100, blank=True)
+    stage = models.CharField('Этап', max_length=20, choices=Stage.choices, blank=True)
+    responsible = models.CharField('Ответственный', max_length=160, blank=True)
+    next_deliverable = models.CharField('Ближайшая выдача', max_length=255, blank=True)
+    due_date = models.DateField('Срок ближайшей выдачи', blank=True, null=True)
+    blocker = models.TextField('Блокер', blank=True, max_length=2000)
     folder_path = models.CharField('Путь к папке', max_length=1000, blank=True, help_text='Например, сетевой путь к папке проекта')
     archived = models.BooleanField('В архиве', default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -40,6 +52,16 @@ class Project(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def is_overdue(self):
+        return (
+            self.due_date is not None
+            and self.due_date < timezone.localdate()
+            and self.stage != self.Stage.COMPLETE
+            and not self.archived
+            and not self.customer.archived
+        )
 
     def get_absolute_url(self):
         return reverse('project_detail', args=[self.pk])

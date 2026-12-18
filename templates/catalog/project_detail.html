@@ -18,6 +18,24 @@
 </div>
 {% if object.address %}<p>{{ object.address }}</p>{% endif %}
 {% if object.description %}<p class="muted">{{ object.description|linebreaksbr }}</p>{% endif %}
+<section aria-labelledby="project-status">
+  <h2 id="project-status">Работа по проекту</h2>
+  <dl>
+    <dt><strong>Этап</strong></dt>
+    <dd>{{ object.get_stage_display|default:'Не указан' }}</dd>
+    <dt><strong>Ответственный</strong></dt>
+    <dd>{{ object.responsible|default:'Не назначен' }}</dd>
+    <dt><strong>Ближайшая выдача</strong></dt>
+    <dd>{{ object.next_deliverable|default:'Не указана' }}</dd>
+    <dt><strong>Срок ближайшей выдачи</strong></dt>
+    <dd>
+      {% if object.due_date %}<time datetime="{{ object.due_date|date:'Y-m-d' }}">{{ object.due_date|date:'d.m.Y' }}</time>{% else %}Не указан{% endif %}
+      {% if object.is_overdue %}<strong class="tag error">Просрочено</strong>{% endif %}
+    </dd>
+    <dt><strong>Блокер</strong></dt>
+    <dd>{{ object.blocker|default:'Не указан'|linebreaksbr }}</dd>
+  </dl>
+</section>
 <div class="folder">
   <div>
     <strong><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>Папка проекта</strong>
