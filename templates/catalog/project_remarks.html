@@ -1,0 +1,40 @@
+<section id="project-remarks" aria-labelledby="project-remarks-title">
+  <div class="section-title">
+    <h2 id="project-remarks-title">Замечания</h2>
+    <a class="secondary" href="{% url 'project_remark_add' project.pk %}">+ Замечание</a>
+  </div>
+  {% if remarks %}
+    <table>
+      <thead><tr><th>Замечание</th><th>Ответственный</th><th>Срок</th><th>Состояние</th><th>Действия</th></tr></thead>
+      <tbody>
+        {% for remark in remarks %}
+          <tr>
+            <td>
+              {{ remark.text|linebreaksbr }}
+              {% with document=remark.current_document %}
+                {% if document %}<br><a href="{{ document.get_absolute_url }}">{{ document.title }}</a>{% endif %}
+              {% endwith %}
+            </td>
+            <td>{{ remark.owner }}</td>
+            <td class="date">{{ remark.due_date|date:'d.m.Y' }}</td>
+            <td>
+              {% if remark.closed_at %}Закрыто {{ remark.closed_at|date:'d.m.Y' }}
+              {% elif remark.overdue %}<strong>Просрочено</strong>
+              {% else %}Открыто{% endif %}
+            </td>
+            <td>
+              {% if not remark.closed_at %}
+                <div class="actions">
+                  <a class="secondary" href="{% url 'project_remark_edit' project.pk remark.pk %}">Изменить</a>
+                  <form method="post" action="{% url 'project_remark_close' project.pk remark.pk %}">
+                    {% csrf_token %}<button class="link" type="submit">Закрыть</button>
+                  </form>
+                </div>
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}<p class="muted">Замечаний пока нет</p>{% endif %}
+</section>

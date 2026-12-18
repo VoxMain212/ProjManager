@@ -181,3 +181,4 @@ class ProjectLink(models.Model):
 
 
 from .project_journal import ProjectEvent  # noqa: E402,F401
+from .remark_models import ProjectRemark  # noqa: E402,F401

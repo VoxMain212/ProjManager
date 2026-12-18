@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load project_remarks %}
 {% block content %}
 <p class="crumb">
   <a href="{% url 'customer_list' %}">Заказчики</a> /
@@ -90,5 +91,6 @@
   {% if object.archived %}<button class="link" name="action" value="restore">Восстановить из архива</button>
   {% else %}<button class="link" name="action" value="archive">В архив</button>{% endif %}
 </form>
+{% project_remarks object %}
 {% include 'catalog/project_journal.html' %}
 {% endblock %}

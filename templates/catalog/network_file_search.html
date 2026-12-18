@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>Поиск по именам сетевых файлов</h1>
+<p class="muted">Ищет часть имени, включая расширение, только в разрешённых сетевых папках. Файлы не открываются и не копируются.</p>
+{% if notice %}<p role="status">{{ notice }}</p>{% endif %}
+{% if ready %}
+<form method="post" class="filters" role="search">
+  {% csrf_token %}
+  <label for="network-query">Часть имени файла</label>
+  <input id="network-query" name="q" type="search" required minlength="3" maxlength="120" value="{{ query|default:'' }}">
+  <button type="submit">Найти файлы</button>
+</form>
+{% endif %}
+{% if searched %}
+  {% if partial %}<p role="status">Поиск неполный: часть папок недоступна или достигнут лимит. Уточните имя файла.</p>{% endif %}
+  {% if matches %}
+  <table><thead><tr><th>Файл</th><th>Сетевой путь</th></tr></thead>
+  <tbody>{% for name, path in matches %}<tr><td>{{ name }}</td><td><code>{{ path }}</code></td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p>Совпадений в просмотренных папках нет.</p>{% endif %}
+{% endif %}
+{% endblock %}

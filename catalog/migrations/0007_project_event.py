@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('catalog', '0005_project_work_card'),
+        ('catalog', '0006_project_remark'),
     ]
 
     operations = [
