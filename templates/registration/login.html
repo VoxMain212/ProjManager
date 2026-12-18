@@ -1,1 +1,17 @@
-{% extends 'base.html' %}{% block anonymous %}<main class="login"><div><h1>ProjManager</h1><p class="muted">Войдите, чтобы продолжить работу.</p>{% if form.errors %}<p class="error">Неверное имя пользователя или пароль.</p>{% endif %}<form method="post">{% csrf_token %}<label for="id_username">Имя пользователя</label>{{ form.username }}<label for="id_password">Пароль</label>{{ form.password }}<button class="button" type="submit">Войти</button></form></div></main>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Вход · ProjManager{% endblock %}
+{% block anonymous %}
+<main class="login">
+  <div>
+    <h1><svg class="icon" aria-hidden="true"><use href="#logo"/></svg>ProjManager</h1>
+    <p class="muted">Войдите, чтобы продолжить работу.</p>
+    {% if form.errors %}<p class="error" role="alert">Неверное имя пользователя или пароль.</p>{% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <label for="id_username">Имя пользователя</label>{{ form.username }}
+      <label for="id_password">Пароль</label>{{ form.password }}
+      <button class="button" type="submit">Войти</button>
+    </form>
+  </div>
+</main>
+{% endblock %}

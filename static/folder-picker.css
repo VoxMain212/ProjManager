@@ -1,0 +1,18 @@
+.folder-picker, .folder-picker .fp-row {display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+.folder-picker [hidden] {display:none}
+.folder-picker > input {min-width:0; flex:1 1 16rem}
+.folder-picker dialog {
+  width:min(38rem,95vw); max-height:90vh; padding:20px; border:1px solid #bdcbbd;
+  border-radius:10px; color:inherit; overflow-wrap:anywhere; box-shadow:0 12px 50px #122c2333
+}
+.folder-picker dialog::backdrop {background:#16211d59}
+.folder-picker .fp-row {justify-content:space-between; margin-bottom:14px}
+.folder-picker [data-path] {flex:1}
+.folder-picker [data-list] {overflow:auto; max-height:38vh; margin:10px 0}
+.folder-picker [data-list] button {
+  display:block; width:100%; border:none; border-bottom:1px solid #e1e8df; background:white;
+  padding:10px; text-align:left; color:#244e32; overflow-wrap:anywhere; white-space:normal
+}
+.folder-picker [data-list] button:hover, .folder-picker [data-list] button:focus-visible {background:#edf3ea}
+.folder-picker [data-list] strong, .folder-picker small {display:block; margin:6px 0}
+.folder-picker [data-choose] {margin-top:8px}

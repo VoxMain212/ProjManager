@@ -1,1 +1,34 @@
-{% extends 'base.html' %}{% block content %}<div class="title-row"><div><h1>Заказчики</h1><p class="muted">Проекты и документы компании</p></div><a class="button" href="{% url 'customer_create' %}">+ Добавить заказчика</a></div><div class="tabs"><a href="{% url 'customer_list' %}">Активные</a><a href="?archive=1">Архив заказчиков</a></div>{% if customers %}<table><thead><tr><th>Название</th><th>Изменён</th></tr></thead><tbody>{% for customer in customers %}<tr><td><a href="{{ customer.get_absolute_url }}">{{ customer.name }}</a></td><td>{{ customer.updated_at|date:'d.m.Y' }}</td></tr>{% endfor %}</tbody></table>{% else %}<div class="empty">Здесь пока нет заказчиков.</div>{% endif %}{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Заказчики · ProjManager{% endblock %}
+{% block content %}
+<div class="title-row">
+  <div><h1>Заказчики</h1><p class="muted">Проекты и документы компании</p></div>
+  <a class="secondary" href="{% url 'customer_create' %}"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg>Добавить заказчика</a>
+</div>
+<div class="tabs">
+  <a href="{% url 'customer_list' %}" {% if request.GET.archive != '1' %}aria-current="page"{% endif %}>Активные</a>
+  <a href="?archive=1" {% if request.GET.archive == '1' %}aria-current="page"{% endif %}>Архив заказчиков</a>
+  {% if customers %}
+    <div class="search-field" hidden>
+      <svg class="icon" aria-hidden="true"><use href="#find"/></svg>
+      <input type="search" placeholder="Фильтр по названию" aria-label="Фильтр по названию" id="filter-clients" aria-controls="client-rows">
+    </div>
+  {% endif %}
+</div>
+{% if customers %}
+<table class="clients">
+  <thead><tr><th>Название</th><th>Изменён</th></tr></thead>
+  <tbody id="client-rows">
+  {% for customer in customers %}
+    <tr>
+      <td><a href="{{ customer.get_absolute_url }}"><svg class="icon" aria-hidden="true"><use href="#clients"/></svg>{{ customer.name }}</a></td>
+      <td>{{ customer.updated_at|date:'d.m.Y' }} <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<div id="filter-empty" class="empty" role="status" hidden>Совпадений нет. Измените фильтр или очистите поле.</div>
+{% else %}
+<div class="empty">{% if request.GET.archive == '1' %}В архиве пока нет заказчиков.{% else %}Здесь пока нет заказчиков. <a href="{% url 'customer_create' %}">Создать первого заказчика</a>{% endif %}</div>
+{% endif %}
+{% endblock %}

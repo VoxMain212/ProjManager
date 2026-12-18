@@ -1,7 +1,9 @@
 from django.urls import path
 from . import views
+from .folder_views import folder_choices
 
 urlpatterns = [
+    path('projects/folders/', folder_choices, name='folder_choices'),
     path('', views.CustomerList.as_view(), name='customer_list'),
     path('customers/new/', views.CustomerCreate.as_view(), name='customer_create'),
     path('customers/<int:pk>/', views.CustomerDetail.as_view(), name='customer_detail'),

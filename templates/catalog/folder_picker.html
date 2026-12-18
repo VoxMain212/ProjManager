@@ -1,0 +1,19 @@
+<div class="folder-picker" data-folders="{% url 'folder_choices' %}">
+  {{ field }}
+  <button type="button" class="secondary" data-browse hidden>Выбрать папку</button>
+  <dialog aria-labelledby="fp-title">
+    <div class="fp-row">
+      <h2 id="fp-title">Сетевые папки</h2>
+      <button type="button" class="link" data-close>Закрыть</button>
+    </div>
+    <div class="fp-row">
+      <button type="button" class="secondary" data-back hidden>← Назад</button>
+      <strong data-path></strong>
+    </div>
+    <input type="search" data-filter placeholder="Поиск в списке" aria-label="Поиск в списке" autocomplete="off">
+    <div data-list></div>
+    <small role="status" aria-live="polite"></small>
+    <button type="button" class="button" data-choose hidden>Выбрать эту папку</button>
+  </dialog>
+</div>
+<small id="{{ field.auto_id }}_helptext">Можно вставить путь из Проводника: \\сервер\папка\проект{% if field.name == 'path' %} или веб-адрес{% endif %}. Файлы не загружаются.</small>

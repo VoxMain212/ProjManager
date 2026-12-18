@@ -1,5 +1,6 @@
 from django import forms
 from .models import Customer, Project
+from .network_paths import normalize_path
 
 
 class CustomerForm(forms.ModelForm):
@@ -17,6 +18,12 @@ class ProjectForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields['customer'].queryset = Customer.objects.filter(archived=False)
 
+    def clean_folder_path(self):
+        value = self.cleaned_data['folder_path']
+        if self.instance.pk and value == self.instance.folder_path:
+            return value  # Editing another field must not break legacy records.
+        return normalize_path(value)
+
     def clean_customer(self):
         customer = self.cleaned_data['customer']
         if self.instance.pk and customer.pk != self.instance.customer_id and (self.instance.documents.exists() or self.instance.invoices.exists()):
@@ -31,7 +38,7 @@ class DocumentForm(forms.ModelForm):
     class Meta:
         model = Document
         fields = ['customer', 'project', 'title', 'number', 'date', 'description', 'tags']
-        widgets = {'date': forms.DateInput(attrs={'type': 'date'}), 'tags': forms.CheckboxSelectMultiple}
+        widgets = {'date': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}), 'tags': forms.CheckboxSelectMultiple}
 
     def clean(self):
         data = super().clean()
@@ -65,7 +72,7 @@ class InvoiceForm(MoneyFormMixin, forms.ModelForm):
     class Meta:
         model = Invoice
         fields = ['customer', 'project', 'number', 'date', 'amount', 'notes']
-        widgets = {'date': forms.DateInput(attrs={'type': 'date'})}
+        widgets = {'date': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'})}
 
     def clean(self):
         data = super().clean()
@@ -82,7 +89,7 @@ class PaymentForm(MoneyFormMixin, forms.ModelForm):
     class Meta:
         model = Payment
         fields = ['customer', 'invoice', 'date', 'amount', 'notes']
-        widgets = {'date': forms.DateInput(attrs={'type': 'date'})}
+        widgets = {'date': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'})}
 
     def clean(self):
         data = super().clean()
@@ -120,3 +127,6 @@ class ProjectLinkForm(forms.ModelForm):
     class Meta:
         model = ProjectLink
         fields = ['title', 'path']
+
+    def clean_path(self):
+        return normalize_path(self.cleaned_data['path'], allow_web=True)

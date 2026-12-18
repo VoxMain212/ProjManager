@@ -9,6 +9,14 @@ from .forms import CustomerForm, ProjectForm
 from .models import Customer, Project
 
 
+def _optional_id(value):
+    """Treat malformed optional filter values as absent."""
+    if not value.isascii() or not value.isdecimal() or len(value) > 19:
+        return None
+    numeric = int(value)
+    return numeric if 0 < numeric <= (1 << 63) - 1 else None
+
+
 class CustomerList(LoginRequiredMixin, ListView):
     model = Customer
     template_name = 'catalog/customer_list.html'
@@ -67,8 +75,11 @@ def archive(request, kind, pk):
     if model is None:
         from django.http import Http404
         raise Http404
+    action = request.POST.get('action')
+    if action not in {'archive', 'restore'}:
+        return HttpResponseBadRequest('Выберите действие с архивом.')
     obj = get_object_or_404(model, pk=pk)
-    obj.archived = request.POST.get('action') != 'restore'
+    obj.archived = action == 'archive'
     obj.save(update_fields=['archived', 'updated_at'])
     messages.success(request, 'Запись восстановлена.' if not obj.archived else 'Запись перемещена в архив.')
     return redirect(obj.get_absolute_url() if not obj.archived else reverse_lazy('customer_list'))
@@ -76,7 +87,7 @@ def archive(request, kind, pk):
 from pathlib import Path
 from django.conf import settings
 from django.core.files.storage import default_storage
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponseBadRequest
 from django.db import transaction
 from .forms import AttachmentForm, DocumentForm, InvoiceForm, PaymentForm, TagForm
 from .models import Attachment, Document, Invoice, Payment, Tag
@@ -90,15 +101,10 @@ class DocumentList(LoginRequiredMixin, ListView):
 
     def get_queryset(self):
         qs = Document.objects.select_related('customer', 'project').prefetch_related('tags').filter(customer__archived=False).exclude(project__archived=True)
-        project = self.request.GET.get('project', '')
-        tag = self.request.GET.get('tag', '')
-        if project.isdigit():
-            qs = qs.filter(project_id=int(project))
-        if tag.isdigit():
-            qs = qs.filter(tags__pk=int(tag))
-        customer = self.request.GET.get('customer', '')
-        if customer.isdigit():
-            qs = qs.filter(customer_id=int(customer))
+        for key, lookup in (('project', 'project_id'), ('tag', 'tags__pk'), ('customer', 'customer_id')):
+            value = _optional_id(self.request.GET.get(key, ''))
+            if value is not None:
+                qs = qs.filter(**{lookup: value})
         date_from = self.request.GET.get('date_from', '')
         date_to = self.request.GET.get('date_to', '')
         from datetime import date
@@ -130,7 +136,8 @@ class DocumentCreate(LoginRequiredMixin, CreateView):
 
     def get_initial(self):
         initial = {}
-        project = Project.objects.filter(pk=self.request.GET.get('project', '')).first() if self.request.GET.get('project', '').isdigit() else None
+        project_id = _optional_id(self.request.GET.get('project', ''))
+        project = Project.objects.filter(pk=project_id).first() if project_id else None
         if project:
             initial.update(customer=project.customer_id, project=project.pk)
         return initial
@@ -143,17 +150,39 @@ class DocumentUpdate(LoginRequiredMixin, UpdateView):
     extra_context = {'heading': 'Изменить документ'}
 
 
+def _save_attachment(attachment, old_name=None):
+    """Clean up a new upload if the database rejects its record."""
+    try:
+        with transaction.atomic():
+            if old_name is None:
+                attachment.save(force_insert=True)
+            else:
+                attachment.save(update_fields=['file', 'original_name'])
+                new_name = attachment.file.name
+                if old_name and new_name != old_name:
+                    transaction.on_commit(lambda: default_storage.delete(old_name), robust=True)
+    except Exception:
+        if attachment.file._committed and attachment.file.name != old_name:
+            try:
+                default_storage.delete(attachment.file.name)
+            except OSError:
+                import logging
+                logging.getLogger(__name__).exception('Could not clean up an uncommitted attachment')
+        raise
+
+
 @login_required
 @require_POST
 def attachment_add(request, pk):
-    document = get_object_or_404(Document, pk=pk)
     form = AttachmentForm(request.POST, request.FILES)
     if form.is_valid():
         f = form.cleaned_data['file']
         with mutation_lock():
-            Attachment.objects.create(document=document, file=f, original_name=Path(f.name).name[:255])
+            document = get_object_or_404(Document, pk=pk)
+            _save_attachment(Attachment(document=document, file=f, original_name=Path(f.name).name[:255]))
         messages.success(request, 'Файл загружен.')
     else:
+        document = get_object_or_404(Document, pk=pk)
         messages.error(request, 'Не удалось загрузить файл: ' + '; '.join(form.errors.get('file', [])))
     return redirect(document)
 
@@ -179,10 +208,10 @@ def attachment_open(request, pk):
 @login_required
 @require_POST
 def attachment_delete(request, pk):
-    attachment = get_object_or_404(Attachment, pk=pk)
-    document = attachment.owner
-    name = attachment.file.name
     with mutation_lock(), transaction.atomic():
+        attachment = get_object_or_404(Attachment, pk=pk)
+        document = attachment.owner
+        name = attachment.file.name
         attachment.delete()
         transaction.on_commit(lambda: default_storage.delete(name), robust=True)
     messages.success(request, 'Файл удалён.')
@@ -192,23 +221,18 @@ def attachment_delete(request, pk):
 @login_required
 @require_POST
 def attachment_replace(request, pk):
-    attachment = get_object_or_404(Attachment, pk=pk)
     form = AttachmentForm(request.POST, request.FILES)
     if not form.is_valid():
+        attachment = get_object_or_404(Attachment, pk=pk)
         messages.error(request, 'Не удалось заменить файл: ' + '; '.join(form.errors.get('file', [])))
         return redirect(attachment.owner)
-    old_name = attachment.file.name
     uploaded = form.cleaned_data['file']
-    attachment.file = uploaded
-    attachment.original_name = Path(uploaded.name).name[:255]
-    try:
-        with mutation_lock(), transaction.atomic():
-            attachment.save()
-            transaction.on_commit(lambda: default_storage.delete(old_name), robust=True)
-    except Exception:
-        if attachment.file.name != old_name:
-            default_storage.delete(attachment.file.name)
-        raise
+    with mutation_lock():
+        attachment = get_object_or_404(Attachment, pk=pk)
+        old_name = attachment.file.name
+        attachment.file = uploaded
+        attachment.original_name = Path(uploaded.name).name[:255]
+        _save_attachment(attachment, old_name)
     messages.success(request, 'Файл заменён.')
     return redirect(attachment.owner)
 
@@ -234,8 +258,8 @@ class InvoiceCreate(LoginRequiredMixin, CreateView):
     extra_context = {'heading': 'Новый счёт'}
 
     def get_initial(self):
-        project_id = self.request.GET.get('project', '')
-        project = Project.objects.filter(pk=project_id).first() if project_id.isdigit() else None
+        project_id = _optional_id(self.request.GET.get('project', ''))
+        project = Project.objects.filter(pk=project_id).first() if project_id else None
         return {'project': project.pk, 'customer': project.customer_id} if project else {}
 
 
@@ -246,8 +270,8 @@ class PaymentCreate(LoginRequiredMixin, CreateView):
     extra_context = {'heading': 'Новая оплата'}
 
     def get_initial(self):
-        invoice_id = self.request.GET.get('invoice', '')
-        invoice = Invoice.objects.filter(pk=invoice_id).first() if invoice_id.isdigit() else None
+        invoice_id = _optional_id(self.request.GET.get('invoice', ''))
+        invoice = Invoice.objects.filter(pk=invoice_id).first() if invoice_id else None
         return {'invoice': invoice.pk, 'customer': invoice.customer_id} if invoice else {}
 
 
@@ -285,7 +309,7 @@ class TagCreate(LoginRequiredMixin, CreateView):
 
 @login_required
 def search(request):
-    query = request.GET.get('q', '').strip()
+    query = request.GET.get('q', '').strip()[:250]
     words = query.casefold().replace('ё', 'е').split()
     def matches(*values):
         text = ' '.join(str(v or '') for v in values).casefold().replace('ё', 'е')
@@ -294,10 +318,10 @@ def search(request):
     if words:
         for c in Customer.objects.filter(archived=False):
             if matches(c.name, c.notes): results.append(('Заказчик', c.name, '', c.get_absolute_url()))
-        for p in Project.objects.filter(archived=False, customer__archived=False).select_related('customer').prefetch_related('links'):
+        for p in Project.objects.filter(archived=False, customer__archived=False).select_related('customer').prefetch_related('links').iterator(chunk_size=200):
             link_text = ' '.join(f'{link.title} {link.path}' for link in p.links.all())
             if matches(p.name, p.code, p.address, p.description, p.folder_path, link_text): results.append(('Проект', p.name, p.customer.name, p.get_absolute_url()))
-        for d in Document.objects.filter(customer__archived=False).exclude(project__archived=True).select_related('customer', 'project').prefetch_related('tags', 'attachments'):
+        for d in Document.objects.filter(customer__archived=False).exclude(project__archived=True).select_related('customer', 'project').prefetch_related('tags', 'attachments').iterator(chunk_size=200):
             if matches(d.title, d.number, d.description, ' '.join(t.name for t in d.tags.all())):
                 results.append(('Документ', d.title, str(d.customer), d.get_absolute_url()))
             for f in d.attachments.all():
@@ -321,14 +345,15 @@ def finance_attachment_add(request, kind, pk):
     model = {'invoice': Invoice, 'payment': Payment}.get(kind)
     if model is None:
         raise Http404
-    owner = get_object_or_404(model, pk=pk)
     form = AttachmentForm(request.POST, request.FILES)
     if form.is_valid():
         uploaded = form.cleaned_data['file']
         with mutation_lock():
-            Attachment.objects.create(**{kind: owner}, file=uploaded, original_name=Path(uploaded.name).name[:255])
+            owner = get_object_or_404(model, pk=pk)
+            _save_attachment(Attachment(**{kind: owner}, file=uploaded, original_name=Path(uploaded.name).name[:255]))
         messages.success(request, 'Файл загружен.')
     else:
+        owner = get_object_or_404(model, pk=pk)
         messages.error(request, 'Не удалось загрузить файл: ' + '; '.join(form.errors.get('file', [])))
     return redirect(owner)
 
@@ -384,8 +409,8 @@ def project_link_delete(request, pk):
 @login_required
 @require_POST
 def document_delete(request, pk):
-    document = get_object_or_404(Document, pk=pk)
     with mutation_lock(), transaction.atomic():
+        document = get_object_or_404(Document, pk=pk)
         names = list(document.attachments.values_list('file', flat=True))
         document.delete()
         for name in names:
@@ -400,11 +425,11 @@ def finance_delete(request, kind, pk):
     model = {'invoice': Invoice, 'payment': Payment}.get(kind)
     if model is None:
         raise Http404
-    item = get_object_or_404(model, pk=pk)
-    if kind == 'invoice' and item.payments.exists():
-        messages.error(request, 'Сначала отвяжите или удалите связанные оплаты.')
-        return redirect(item)
     with mutation_lock(), transaction.atomic():
+        item = get_object_or_404(model, pk=pk)
+        if kind == 'invoice' and item.payments.exists():
+            messages.error(request, 'Сначала отвяжите или удалите связанные оплаты.')
+            return redirect(item)
         names = list(item.attachments.values_list('file', flat=True))
         item.delete()
         for name in names:

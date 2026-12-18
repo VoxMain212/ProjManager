@@ -1,3 +1,87 @@
-{% load static %}<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{% block title %}ProjManager{% endblock %}</title><link rel="stylesheet" href="{% static 'app.css' %}"></head><body>
-{% if user.is_authenticated %}<div class="layout"><aside><a class="brand" href="{% url 'customer_list' %}">ProjManager</a><nav aria-label="Разделы"><a class="nav-active" href="{% url 'customer_list' %}">Заказчики и проекты</a><a href="{% url 'document_list' %}">Документы</a><a href="{% url 'invoice_list' %}">Счета и оплаты</a>{% if user.is_staff %}<a href="{% url 'backup_status' %}">Резервные копии</a>{% endif %}</nav><div class="tree-heading">ЗАКАЗЧИКИ <a href="{% url 'customer_create' %}" aria-label="Добавить заказчика">+</a></div><div class="tree">{% for client in navigation_customers %}<details {% if object.pk == client.pk or object.customer_id == client.pk %}open{% endif %}><summary>{{ client.name }}</summary><a href="{{ client.get_absolute_url }}">Карточка заказчика</a>{% for project in client.projects.all %}<a href="{{ project.get_absolute_url }}">{{ project.name }}</a>{% endfor %}</details>{% empty %}<p class="muted">Заказчиков пока нет</p>{% endfor %}</div><div class="account">{{ user.get_username }}<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link" type="submit">Выйти</button></form></div></aside><main><header><form action="{% url 'search' %}" method="get" class="global-search"><input name="q" placeholder="Поиск проектов, документов и файлов" aria-label="Общий поиск" value="{{ query|default:'' }}"><button class="secondary" type="submit">Найти</button></form><a class="button" href="{% url 'customer_create' %}">+ Заказчик</a></header><div class="content">{% if messages %}{% for message in messages %}<div class="notice">{{ message }}</div>{% endfor %}{% endif %}{% block content %}{% endblock %}</div></main></div>{% else %}{% block anonymous %}{% endblock %}{% endif %}
-<script src="{% static 'app.js' %}" defer></script></body></html>
+{% load static %}
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% firstof heading object 'ProjManager' %}{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'app.css' %}">
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+{% include 'icons.html' %}
+{% if user.is_authenticated %}
+{% with page=request.resolver_match.url_name %}
+<div class="layout">
+  <aside id="sidebar" aria-label="Рабочая область">
+    <div class="brand-row">
+      <a class="brand" href="{% url 'customer_list' %}"><svg class="icon" aria-hidden="true"><use href="#logo"/></svg>ProjManager</a>
+      <button type="button" class="icon-button close-nav" aria-label="Закрыть меню" hidden>×</button>
+    </div>
+    <nav aria-label="Разделы">
+      <a href="{% url 'customer_list' %}" {% if 'customer_' in page or 'project_' in page %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#clients"/></svg>Заказчики и проекты</a>
+      <a href="{% url 'document_list' %}" {% if 'document_' in page or 'attachment_' in page or page == 'tag_create' %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#doc"/></svg>Документы</a>
+      <a href="{% url 'invoice_list' %}" {% if 'invoice_' in page or 'payment_' in page %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#card"/></svg>Счета и оплаты</a>
+      {% if user.is_staff %}
+      <a href="{% url 'backup_status' %}" {% if page == 'backup_status' %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#db"/></svg>Резервные копии</a>
+      {% endif %}
+    </nav>
+    <div class="tree-heading">Заказчики <a href="{% url 'customer_create' %}" class="icon-button" aria-label="Добавить заказчика"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></a></div>
+    <div class="tree">
+      {% for client in navigation_customers %}
+        <details data-client="{{ client.pk }}" {% if 'customer_' in page and object.pk == client.pk or object.customer_id == client.pk %}open{% endif %}>
+          <summary>
+            <svg class="icon arrow" aria-hidden="true"><use href="#arrow"/></svg>
+            <svg class="icon" aria-hidden="true"><use href="#clients"/></svg>{{ client.name }}
+          </summary>
+          <div class="branch">
+            <a href="{{ client.get_absolute_url }}" {% if 'customer_' in page and object.pk == client.pk %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#doc"/></svg>Карточка заказчика</a>
+            {% for project in client.projects.all %}
+              <a href="{{ project.get_absolute_url }}" {% if 'project_' in page and object.pk == project.pk or object.project_id == project.pk %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>{{ project.name }}</a>
+            {% endfor %}
+          </div>
+        </details>
+      {% empty %}<p class="muted">Заказчиков пока нет</p>{% endfor %}
+    </div>
+    <div class="account">
+      <span><svg class="icon" aria-hidden="true"><use href="#user"/></svg>{{ user.get_username }}</span>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link" type="submit"><svg class="icon" aria-hidden="true"><use href="#exit"/></svg>Выйти</button></form>
+    </div>
+  </aside>
+  <div class="backdrop" hidden></div>
+  <main>
+    <header>
+      <button type="button" class="icon-button toggle-nav" aria-controls="sidebar" aria-label="Меню разделов" hidden><svg class="icon" aria-hidden="true"><use href="#menu"/></svg></button>
+      <form action="{% url 'search' %}" method="get" class="global-search" role="search">
+        <div class="search-field">
+          <svg class="icon" aria-hidden="true"><use href="#find"/></svg>
+          <input type="search" name="q" placeholder="Поиск проектов, документов и файлов" aria-label="Общий поиск" value="{{ query|default:'' }}">
+          <kbd hidden>/</kbd>
+        </div>
+        <button class="secondary" type="submit">Найти</button>
+      </form>
+      <details class="create">
+        <summary class="button" aria-label="Создать"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg><span>Создать</span><svg class="icon arrow" aria-hidden="true"><use href="#arrow"/></svg></summary>
+        <div>
+          <a href="{% url 'customer_create' %}">Заказчик</a>
+          <a href="{% url 'project_create' %}{% if page == 'customer_detail' and not object.archived %}?customer={{ object.pk }}{% endif %}">Проект</a>
+          <a href="{% url 'document_create' %}{% if page == 'project_detail' %}?project={{ object.pk }}{% endif %}">Документ</a>
+          <a href="{% url 'invoice_create' %}{% if page == 'project_detail' %}?project={{ object.pk }}{% endif %}">Счёт</a>
+          <a href="{% url 'payment_create' %}{% if page == 'invoice_detail' %}?invoice={{ object.pk }}{% endif %}">Оплата</a>
+        </div>
+      </details>
+    </header>
+    <div class="content">
+      {% for message in messages %}<div class="notice {{ message.tags }}" role="status">{{ message }}</div>{% endfor %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+{% endwith %}
+{% else %}
+  {% block anonymous %}{% endblock %}
+{% endif %}
+<script src="{% static 'app.js' %}" defer></script>
+{% block extra_js %}{% endblock %}
+</body>
+</html>

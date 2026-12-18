@@ -1,1 +1,49 @@
-{% extends 'base.html' %}{% block content %}<p class="crumb"><a href="{% url 'customer_list' %}">Заказчики</a> / {{ heading }}</p><h1>{{ heading }}</h1><form method="post" class="editor">{% csrf_token %}{{ form.non_field_errors }}{% for field in form %}<div><label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>{{ field }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}{{ field.errors }}</div>{% endfor %}<div class="actions"><button class="button" type="submit">Сохранить</button><a class="secondary" href="{% if cancel_url %}{{ cancel_url }}{% elif object %}{{ object.get_absolute_url }}{% else %}{% url 'customer_list' %}{% endif %}">Отмена</a></div></form>{% endblock %}
+{% extends 'base.html' %}
+{% load static %}
+{% block extra_css %}
+  {% if form.folder_path or form.path %}<link rel="stylesheet" href="{% static 'folder-picker.css' %}">{% endif %}
+{% endblock %}
+{% block extra_js %}
+  {% if form.folder_path or form.path %}<script src="{% static 'folder-picker.js' %}" defer></script>{% endif %}
+{% endblock %}
+{% block content %}
+{% with route=request.resolver_match.url_name %}
+<p class="crumb">
+  {% if 'document_' in route or route == 'tag_create' %}<a href="{% url 'document_list' %}">Документы</a>
+  {% elif 'invoice_' in route %}<a href="{% url 'invoice_list' %}">Счета</a>
+  {% elif 'payment_' in route %}<a href="{% url 'payment_list' %}">Оплаты</a>
+  {% elif cancel_url %}<a href="{{ cancel_url }}">Проект</a>
+  {% else %}<a href="{% url 'customer_list' %}">Заказчики</a>{% endif %}
+  / {{ heading }}
+</p>
+<h1>{{ heading }}</h1>
+<form method="post" class="editor columns" data-track-changes>
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for field in form %}
+    {% if field.name == 'tags' %}
+      <fieldset>
+        <legend>{{ field.label }}</legend>
+        {% if field.field.choices %}{{ field }}{% else %}<small>Тегов пока нет. Их можно добавить в разделе «Документы».</small>{% endif %}
+        {{ field.errors }}
+      </fieldset>
+    {% else %}
+      <div {% if field.name == 'code' or field.name == 'status' or field.name == 'address' or field.name == 'date' or field.name == 'number' or field.name == 'amount' or field.name == 'customer' or field.name == 'project' or field.name == 'invoice' or field.name == 'name' and form.folder_path %}class="half"{% endif %}>
+        <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+        {% if field.name == 'folder_path' or field.name == 'path' %}
+          {% include 'catalog/folder_picker.html' %}
+        {% else %}
+          {{ field }}
+          {% if field.help_text %}<small id="{{ field.auto_id }}_helptext">{{ field.help_text }}</small>{% endif %}
+        {% endif %}
+        {{ field.errors }}
+      </div>
+    {% endif %}
+  {% endfor %}
+  <div class="actions">
+    <button class="button" type="submit">Сохранить</button>
+    <a class="secondary" href="{% if cancel_url %}{{ cancel_url }}{% elif object %}{{ object.get_absolute_url }}{% elif 'document_' in route or route == 'tag_create' %}{% url 'document_list' %}{% elif 'invoice_' in route %}{% url 'invoice_list' %}{% elif 'payment_' in route %}{% url 'payment_list' %}{% else %}{% url 'customer_list' %}{% endif %}">Отмена</a>
+  </div>
+</form>
+{% endwith %}
+{% endblock %}

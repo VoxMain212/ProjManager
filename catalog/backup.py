@@ -1,12 +1,14 @@
 """Consistent local SQLite and attachment backups."""
 import json
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
 import zipfile
+from contextlib import closing
 from datetime import datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from uuid import uuid4
 
 from django.conf import settings
@@ -27,6 +29,38 @@ def _status(directory, state, message):
     os.replace(temp, directory / 'status.json')
 
 
+_BACKUP_NAME = re.compile(r'backup-[0-9]{8}-[0-9]{6}-[0-9]{6}\.zip')
+_WINDOWS_DEVICE = re.compile(r'(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])', re.I)
+
+
+def _checked_parts(name):
+    """Only portable relative paths, including when inspecting on Linux for Windows."""
+    if not isinstance(name, str):
+        raise ValueError('Недопустимый путь к вложению')
+    parts = name.split('/')
+    for part in parts:
+        if (not part or part.endswith((' ', '.'))
+                or any(c in '\\:*?"<>|' or ord(c) < 32 for c in part)
+                or _WINDOWS_DEVICE.fullmatch(part.split('.')[0].rstrip(' '))):
+            raise ValueError('Недопустимый путь к вложению')
+    return parts
+
+
+def _snapshot_files(connection):
+    if (connection.execute('PRAGMA integrity_check').fetchone() != ('ok',)
+            or connection.execute('PRAGMA foreign_key_check').fetchone() is not None):
+        raise ValueError('Проверка базы данных завершилась ошибкой')
+    files = {}
+    seen = set()
+    for (name,) in connection.execute('SELECT file FROM catalog_attachment'):
+        parts = _checked_parts(name)
+        if name.casefold() in seen and name not in files:
+            raise ValueError('Конфликт имён вложений')
+        seen.add(name.casefold())
+        files[name] = parts
+    return files
+
+
 def create_backup(database, media_root, destination, keep=3):
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
@@ -39,35 +73,35 @@ def _create_backup(database, media_root, destination, keep):
     if keep < 1:
         raise ValueError('Необходимо хранить хотя бы одну копию')
     destination.mkdir(parents=True, exist_ok=True)
-    if not database.is_file():
-        raise FileNotFoundError('Файл базы данных не найден')
     temporary_archive = destination / ('.backup-' + uuid4().hex + '.tmp')
     try:
+        if not database.is_file():
+            raise FileNotFoundError('Файл базы данных не найден')
         with mutation_lock(), tempfile.TemporaryDirectory(prefix='projmanager-backup-', dir=destination) as tmp:
             snapshot = Path(tmp) / 'db.sqlite3'
-            with sqlite3.connect(str(database)) as source, sqlite3.connect(str(snapshot)) as target:
+            # sqlite3.Connection.__exit__ commits but does not close file handles on Windows.
+            with closing(sqlite3.connect(database)) as source, closing(sqlite3.connect(snapshot)) as target:
                 source.backup(target)
-                if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                    raise ValueError('Проверка базы данных завершилась ошибкой')
-                filenames = [row[0] for row in target.execute('SELECT file FROM catalog_attachment')]
+                filenames = _snapshot_files(target)
             with zipfile.ZipFile(temporary_archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as archive:
                 archive.write(snapshot, 'db.sqlite3')
-                for name in sorted(set(filenames)):
-                    relative = PurePosixPath(name)
-                    if relative.is_absolute() or '..' in relative.parts or '\\' in name:
-                        raise ValueError('Недопустимый путь к вложению')
-                    source_path = (media_root / Path(*relative.parts)).resolve()
+                for name, parts in sorted(filenames.items()):
+                    source_path = media_root.joinpath(*parts).resolve()
                     if not source_path.is_relative_to(media_root.resolve()) or not source_path.is_file():
                         raise FileNotFoundError(f'Вложение недоступно: {name}')
-                    archive.write(source_path, 'uploads/' + relative.as_posix())
+                    archive.write(source_path, 'uploads/' + name)
         with zipfile.ZipFile(temporary_archive) as archive:
             if archive.testzip() is not None:
                 raise ValueError('Проверка архива завершилась ошибкой')
         filename = 'backup-' + datetime.now().strftime('%Y%m%d-%H%M%S-%f') + '.zip'
         final = destination / filename
         os.replace(temporary_archive, final)
-        backups = sorted(destination.glob('backup-*.zip'), key=lambda p: p.name, reverse=True)
-        for old in backups[keep:]:
+        previous = sorted(
+            (p for p in destination.glob('backup-*.zip')
+             if p != final and _BACKUP_NAME.fullmatch(p.name) and not p.is_symlink() and p.is_file()),
+            reverse=True,
+        )
+        for old in previous[keep - 1:]:
             old.unlink()
         _status(destination, 'ok', f'Создана копия {final.name}')
         return final
@@ -80,33 +114,65 @@ def _create_backup(database, media_root, destination, keep):
         raise
 
 
-def restore_to_empty_directory(archive_path, destination):
-    """Extract to a new empty directory; never replace live data."""
-    destination = Path(destination)
-    if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
-        raise ValueError('Каталог назначения должен быть пустым')
-    destination.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(archive_path) as archive:
-        if archive.testzip() is not None:
-            raise ValueError('Архив повреждён')
-        names = archive.namelist()
-        if len(names) != len(set(names)) or 'db.sqlite3' not in names:
-            raise ValueError('Некорректный архив')
-        for info in archive.infolist():
-            path = PurePosixPath(info.filename)
-            if path.is_absolute() or '..' in path.parts or '\\' in info.filename or not (info.filename == 'db.sqlite3' or info.filename.startswith('uploads/')):
-                raise ValueError('Недопустимый путь в архиве')
+def _archive_members(archive):
+    members, seen = {}, set()
+    for info in archive.infolist():
+        name = info.filename.removesuffix('/')
+        parts = _checked_parts(name)
+        if info.orig_filename != info.filename or name.casefold() in seen:
+            raise ValueError('Некорректное или повторяющееся имя в архиве')
+        seen.add(name.casefold())
+        if parts[0] == 'uploads' and (info.is_dir() or len(parts) > 1):
             if info.is_dir():
                 continue
-            target = destination.joinpath(*path.parts)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(info) as source, target.open('wb') as output:
-                shutil.copyfileobj(source, output)
-    with sqlite3.connect(str(destination / 'db.sqlite3')) as connection:
-        if connection.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-            raise ValueError('База в архиве повреждена')
-        for (name,) in connection.execute('SELECT file FROM catalog_attachment'):
-            relative = PurePosixPath(name)
-            if relative.is_absolute() or '..' in relative.parts or '\\' in name or not (destination / 'uploads' / Path(*relative.parts)).is_file():
-                raise ValueError(f'В архиве отсутствует файл: {name}')
+        elif info.filename != 'db.sqlite3':
+            raise ValueError('Недопустимый путь в архиве')
+        members[name] = info
+    if 'db.sqlite3' not in members:
+        raise ValueError('В архиве отсутствует база данных')
+    return members
+
+
+def _extract(archive, info, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Reading to EOF also verifies ZIP CRC. Never overwrite another entry.
+    with archive.open(info) as source, target.open('xb') as output:
+        shutil.copyfileobj(source, output)
+
+
+def _check_destination(destination):
+    if (destination.is_symlink() or getattr(destination, 'is_junction', lambda: False)()
+            or (destination.exists() and (not destination.is_dir() or any(destination.iterdir())))):
+        raise ValueError('Каталог назначения должен быть пустым')
+
+
+def restore_to_empty_directory(archive_path, destination):
+    """Validate in a sibling temporary directory, then publish the complete snapshot."""
+    destination = Path(destination)
+    _check_destination(destination)
+    with zipfile.ZipFile(archive_path) as archive:
+        members = _archive_members(archive)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='projmanager-restore-', dir=destination.parent) as tmp:
+            stage = Path(tmp) / 'data'
+            stage.mkdir(mode=0o700)
+            snapshot = stage / 'db.sqlite3'
+            _extract(archive, members.pop('db.sqlite3'), snapshot)
+            with closing(sqlite3.connect(snapshot)) as connection:
+                files = _snapshot_files(connection)
+            if set(members) != {'uploads/' + name for name in files}:
+                raise ValueError('Состав вложений в архиве не соответствует базе данных')
+            for name, parts in files.items():
+                _extract(archive, members['uploads/' + name], stage.joinpath('uploads', *parts))
+            _check_destination(destination)
+            # Windows cannot rename over an existing directory, even an empty one.
+            existing = destination.exists()
+            if existing:
+                destination.rmdir()
+            try:
+                stage.rename(destination)
+            except OSError:
+                if existing and not destination.exists():
+                    destination.mkdir()
+                raise
     return destination
