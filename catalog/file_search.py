@@ -6,7 +6,6 @@ from pathlib import PureWindowsPath
 from threading import BoundedSemaphore
 from time import monotonic
 
-from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
@@ -106,8 +105,8 @@ def _bounded_search(root_paths, query):
 def network_file_search(request):
     configured = [
         PureWindowsPath(root.path)
-        for root, item in zip(roots(), settings.PROJECT_FOLDERS)
-        if item.get('search_enabled') is True
+        for root in roots()
+        if root.search_enabled
     ]
     configured = list(dict.fromkeys(configured))
     ready = bool(configured) and WINDOWS

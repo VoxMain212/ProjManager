@@ -182,3 +182,4 @@ class ProjectLink(models.Model):
 
 from .project_journal import ProjectEvent  # noqa: E402,F401
 from .remark_models import ProjectRemark  # noqa: E402,F401
+from .network_folder_models import NetworkFolder, NetworkFolderState  # noqa: E402,F401

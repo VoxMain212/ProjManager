@@ -3,6 +3,7 @@ from . import views
 from .folder_views import folder_choices
 from .dashboard import director_dashboard
 from .file_search import network_file_search
+from .network_folder_settings import network_folder_settings
 from .remark_urls import urlpatterns as remark_urlpatterns
 
 urlpatterns = [
@@ -42,6 +43,7 @@ urlpatterns += [
     path('links/<int:pk>/delete/', views.project_link_delete, name='project_link_delete'),
     path('documents/<int:pk>/delete/', views.document_delete, name='document_delete'),
     path('settings/backups/', views.backup_status, name='backup_status'),
+    path('settings/network-folders/', network_folder_settings, name='network_folder_settings'),
     path('finance/<str:kind>/<int:pk>/files/', views.finance_attachment_add, name='finance_attachment_add'),
     path('finance/<str:kind>/<int:pk>/delete/', views.finance_delete, name='finance_delete'),
 ]

@@ -2,7 +2,7 @@ from django.apps import AppConfig
 from django.core import checks
 from django.core.exceptions import ImproperlyConfigured
 
-from .network_paths import roots
+from .network_paths import configured_roots
 
 
 class CatalogConfig(AppConfig):
@@ -13,7 +13,7 @@ class CatalogConfig(AppConfig):
 @checks.register()
 def check_project_folders(app_configs, **kwargs):
     try:
-        roots()
+        configured_roots()
     except ImproperlyConfigured as exc:
         return [checks.Error(str(exc), id='catalog.E001')]
     return []

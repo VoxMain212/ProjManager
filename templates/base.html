@@ -25,6 +25,7 @@
       <a href="{% url 'invoice_list' %}" {% if 'invoice_' in page or 'payment_' in page %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#card"/></svg>Счета и оплаты</a>
       {% if user.is_staff %}
       <a href="{% url 'backup_status' %}" {% if page == 'backup_status' %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#db"/></svg>Резервные копии</a>
+      <a href="{% url 'network_folder_settings' %}" {% if page == 'network_folder_settings' %}aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="#folder"/></svg>Настройки · Сетевые папки</a>
       {% endif %}
     </nav>
     <div class="tree-heading">Заказчики <a href="{% url 'customer_create' %}" class="icon-button" aria-label="Добавить заказчика"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg></a></div>

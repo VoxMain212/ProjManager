@@ -97,3 +97,20 @@ class NetworkSearchViewsTests(TestCase):
         response = self.client.post(reverse('test_network_search'), {'q': 'plan'})
         self.assertContains(response, 'доступен на сервере Windows')
         walk.assert_not_called()
+
+    @patch.object(search, 'WINDOWS', True)
+    @patch.object(search, '_bounded_search')
+    def test_only_managed_opt_in_roots_when_activated(self, walk):
+        from .network_folder_models import NetworkFolder, NetworkFolderState
+
+        self.client.force_login(self.user)
+        url = reverse('test_network_search')
+        NetworkFolderState.objects.create(pk=1)
+        self.assertContains(self.client.post(url, {'q': 'plan'}), 'не включён')
+        walk.assert_not_called()
+        target = r'\\managed\synthetic'
+        NetworkFolder.objects.create(name='Managed', path=target, search_enabled=True)
+        NetworkFolder.objects.create(name='Picker only', path=r'\\managed\picker')
+        walk.return_value = ([], False)
+        self.assertEqual(self.client.post(url, {'q': 'plan'}).status_code, 200)
+        walk.assert_called_once_with([PureWindowsPath(target)], 'plan')

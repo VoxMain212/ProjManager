@@ -7,20 +7,20 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.test import Client, SimpleTestCase, TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from .apps import check_project_folders
 from .folder_views import FolderBrowsingUnavailable, _children
 from .models import Customer, Project
-from .network_paths import normalize_path
+from .network_paths import configured_roots, normalize_path, roots
 
 ROOT = r'\\nas\Стройка'
 FOLDERS = [{'name': 'Общие проекты', 'path': ROOT, 'drive': 'P:'}]
 
 
 @override_settings(PROJECT_FOLDERS=FOLDERS)
-class PathTests(SimpleTestCase):
+class PathTests(TestCase):
     def test_explorer_and_uris(self):
         for value in (r'  "\\nas\Стройка\Дом 1\" ', '//nas/Стройка/Дом 1',
                       'file://nas/Стройка/Дом%201', 'smb://nas/Стройка/Дом%201',
@@ -186,3 +186,22 @@ class FolderFlowTests(TestCase):
                 self.assertEqual(response.status_code, 503)
                 self.assertIn(expected, response.json()['error'])
                 self.assertNotIn('private-diagnostic', response.json()['error'])
+
+    @patch('catalog.folder_views._children')
+    def test_managed_roots_override_legacy_even_when_empty(self, children):
+        from .network_folder_models import NetworkFolder, NetworkFolderState
+
+        key = self.client.post(self.url).json()['roots'][0]['token']
+        self.assertEqual(configured_roots()[0].path, ROOT)
+        NetworkFolderState.objects.create(pk=1)
+        self.assertEqual(roots(), [])
+        self.assertEqual(self.client.post(self.url, {'token': key}).status_code, 400)
+        self.assertEqual(self.client.post(self.url).json()['roots'], [])
+        with self.assertRaises(ValidationError):
+            normalize_path(r'P:\Test')
+        managed = r'\\managed\synthetic'
+        NetworkFolder.objects.create(name='Managed', path=managed, drive='P:', search_enabled=True)
+        self.assertEqual(normalize_path(r'P:\Test'), managed + r'\Test')
+        self.assertEqual(self.client.post(self.url).json()['roots'][0]['path'], managed)
+        self.assertTrue(roots()[0].search_enabled)
+        children.assert_not_called()

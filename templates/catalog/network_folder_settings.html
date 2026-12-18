@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% block content %}
+<p class="crumb">Настройки / Сетевые папки</p>
+<h1>Сетевые папки</h1>
+<p>Выбор папок и поиск используют только утверждённые корни. Настройка не проверяет подключение и не открывает сетевые папки.</p>
+{% if not managed %}
+  <p>Пока используются прежние настройки. Включение управления перенесёт эти записи в базу, включая буквы дисков и уже включённый поиск, без изменения конфигурации сервера.</p>
+  <form method="post" action="{% url 'network_folder_settings' %}">{% csrf_token %}
+    <button class="button" name="action" value="activate">Включить управление</button>
+  </form>
+{% endif %}
+<section aria-labelledby="root-list">
+  <h2 id="root-list">Разрешённые корни</h2>
+  <table class="stacked">
+    <thead><tr><th>Название</th><th>UNC-путь</th><th>Диск</th><th>Поиск</th>{% if managed %}<th>Действия</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for folder in folders %}
+        <tr>
+          <td data-label="Название">{{ folder.name }}</td>
+          <td data-label="UNC-путь">{{ folder.path }}</td>
+          <td data-label="Диск">{{ folder.drive|default:'—' }}</td>
+          <td data-label="Поиск">{{ folder.search_enabled|yesno:'Включён,Выключен' }}</td>
+          {% if managed %}<td data-label="Действия"><a href="?edit={{ folder.pk }}#root-form">Изменить</a></td>{% endif %}
+        </tr>
+      {% empty %}<tr><td colspan="{% if managed %}5{% else %}4{% endif %}">Корней пока нет.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% if managed %}
+<section id="root-form" aria-labelledby="root-form-title">
+  <h2 id="root-form-title">{% if editing %}Изменить корень{% else %}Добавить корень{% endif %}</h2>
+  <form method="post" action="{% url 'network_folder_settings' %}#root-form">{% csrf_token %}
+    {% if editing %}<input type="hidden" name="id" value="{{ editing.pk }}">{% endif %}
+    {{ form.as_p }}
+    <button class="button" name="action" value="save">Сохранить</button>
+    {% if editing %}<a class="secondary" href="{% url 'network_folder_settings' %}">Отмена</a>{% endif %}
+  </form>
+  {% if editing %}
+    <details>
+      <summary>Убрать корень из разрешённых</summary>
+      <p>Папка на диске и существующие UNC-ссылки сохранятся. Выбор папки и поиск по этому корню станут недоступны.</p>
+      <form method="post" action="{% url 'network_folder_settings' %}">{% csrf_token %}
+        <input type="hidden" name="id" value="{{ editing.pk }}">
+        <button class="secondary error" name="action" value="delete">Убрать корень</button>
+      </form>
+    </details>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

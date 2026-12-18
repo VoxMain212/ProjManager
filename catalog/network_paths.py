@@ -35,10 +35,25 @@ class Root:
     name: str
     path: str
     drive: str
+    search_enabled: bool = False
+
+
+def configured_roots():
+    """Read legacy configuration without touching the application database."""
+    return _parse_roots(settings.PROJECT_FOLDERS)
 
 
 def roots():
-    config = settings.PROJECT_FOLDERS
+    """Use managed roots once activated, even if the administrator deletes them all."""
+    from .network_folder_models import NetworkFolder, NetworkFolderState
+
+    if NetworkFolderState.objects.filter(pk=1).exists():
+        rows = list(NetworkFolder.objects.order_by('pk').values('name', 'path', 'drive', 'search_enabled'))
+        return _parse_roots(rows)
+    return configured_roots()
+
+
+def _parse_roots(config):
     if not isinstance(config, list):
         raise ImproperlyConfigured('project_folders: нужен список сетевых папок.')
     result = []
@@ -55,7 +70,7 @@ def roots():
             raise ImproperlyConfigured(
                 f'project_folders[{i}]: проверь имя, UNC-путь и уникальность буквы диска (например P:).'
             ) from exc
-        result.append(Root(name, path, drive))
+        result.append(Root(name, path, drive, item.get('search_enabled') is True))
     return result
 
 
