@@ -27,7 +27,7 @@ class DirectorDashboardTests(TestCase):
             return self.client.get(self.url, {'section': section, **query})
 
     def test_existing_auth_enforced_and_read_only(self):
-        anonymous = self.visit()
+        anonymous = self.client.get(self.url)
         self.assertRedirects(anonymous, reverse('login') + '?next=' + self.url, fetch_redirect_response=False)
         self.login()
         response = self.visit()
