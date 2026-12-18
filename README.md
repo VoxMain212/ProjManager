@@ -29,7 +29,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -Hosts '
 
 ### Сетевые папки
 
-См. [выбор сетевой папки](docs/NETWORK_FOLDERS.md). Внешние папки не переносятся в приложение и не входят в его резервные копии.
+См. [выбор сетевой папки](docs/NETWORK_FOLDERS.md) и [управление утверждёнными корнями](docs/network-file-search.md). Резервная копия включает настройки корней из базы, но не файлы из внешних папок.
 
 ### Рабочая сеть
 
