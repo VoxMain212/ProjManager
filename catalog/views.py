@@ -36,6 +36,11 @@ class ProjectDetail(LoginRequiredMixin, DetailView):
     queryset = Project.objects.select_related('customer')
     template_name = 'catalog/project_detail.html'
 
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(
+            **kwargs, project_events=self.object.events.all()[:50],
+        )
+
 
 class CustomerCreate(LoginRequiredMixin, CreateView):
     model = Customer
@@ -60,12 +65,25 @@ class ProjectCreate(LoginRequiredMixin, CreateView):
     def get_initial(self):
         return {'customer': self.request.GET.get('customer')}
 
+    def form_valid(self, form):
+        with mutation_lock(), transaction.atomic():
+            response = super().form_valid(form)
+            record_deadline(self.object, None, self.request.user)
+        return response
+
 
 class ProjectUpdate(LoginRequiredMixin, UpdateView):
     model = Project
     form_class = ProjectForm
     template_name = 'catalog/form.html'
     extra_context = {'heading': 'Изменить проект'}
+
+    def form_valid(self, form):
+        with mutation_lock(), transaction.atomic():
+            previous = Project.objects.select_for_update().values_list('due_date', flat=True).get(pk=self.object.pk)
+            response = super().form_valid(form)
+            record_deadline(self.object, previous, self.request.user)
+        return response
 
 
 @login_required
@@ -93,6 +111,7 @@ from .forms import AttachmentForm, DocumentForm, InvoiceForm, PaymentForm, TagFo
 from .models import Attachment, Document, Invoice, Payment, Tag
 from .backup import mutation_lock, backup_dir, backup_archives
 from .backup_schedule import get_worker
+from .project_journal import ProjectEvent, record_deadline, record_file
 
 
 class DocumentList(LoginRequiredMixin, ListView):
@@ -151,7 +170,7 @@ class DocumentUpdate(LoginRequiredMixin, UpdateView):
     extra_context = {'heading': 'Изменить документ'}
 
 
-def _save_attachment(attachment, old_name=None):
+def _save_attachment(attachment, old_name=None, *, user, previous_original_name=""):
     """Clean up a new upload if the database rejects its record."""
     try:
         with transaction.atomic():
@@ -162,6 +181,11 @@ def _save_attachment(attachment, old_name=None):
                 new_name = attachment.file.name
                 if old_name and new_name != old_name:
                     transaction.on_commit(lambda: default_storage.delete(old_name), robust=True)
+            record_file(
+                attachment.owner, user,
+                ProjectEvent.Kind.FILE_ADDED if old_name is None else ProjectEvent.Kind.FILE_REPLACED,
+                before=previous_original_name, after=attachment.original_name,
+            )
     except Exception:
         if attachment.file._committed and attachment.file.name != old_name:
             try:
@@ -180,7 +204,7 @@ def attachment_add(request, pk):
         f = form.cleaned_data['file']
         with mutation_lock():
             document = get_object_or_404(Document, pk=pk)
-            _save_attachment(Attachment(document=document, file=f, original_name=Path(f.name).name[:255]))
+            _save_attachment(Attachment(document=document, file=f, original_name=Path(f.name).name[:255]), user=request.user)
         messages.success(request, 'Файл загружен.')
     else:
         document = get_object_or_404(Document, pk=pk)
@@ -213,6 +237,7 @@ def attachment_delete(request, pk):
         attachment = get_object_or_404(Attachment, pk=pk)
         document = attachment.owner
         name = attachment.file.name
+        record_file(document, request.user, ProjectEvent.Kind.FILE_REMOVED, before=attachment.original_name)
         attachment.delete()
         transaction.on_commit(lambda: default_storage.delete(name), robust=True)
     messages.success(request, 'Файл удалён.')
@@ -231,9 +256,10 @@ def attachment_replace(request, pk):
     with mutation_lock():
         attachment = get_object_or_404(Attachment, pk=pk)
         old_name = attachment.file.name
+        previous_original_name = attachment.original_name
         attachment.file = uploaded
         attachment.original_name = Path(uploaded.name).name[:255]
-        _save_attachment(attachment, old_name)
+        _save_attachment(attachment, old_name, user=request.user, previous_original_name=previous_original_name)
     messages.success(request, 'Файл заменён.')
     return redirect(attachment.owner)
 
@@ -351,7 +377,7 @@ def finance_attachment_add(request, kind, pk):
         uploaded = form.cleaned_data['file']
         with mutation_lock():
             owner = get_object_or_404(model, pk=pk)
-            _save_attachment(Attachment(**{kind: owner}, file=uploaded, original_name=Path(uploaded.name).name[:255]))
+            _save_attachment(Attachment(**{kind: owner}, file=uploaded, original_name=Path(uploaded.name).name[:255]), user=request.user)
         messages.success(request, 'Файл загружен.')
     else:
         owner = get_object_or_404(model, pk=pk)
@@ -440,7 +466,10 @@ def project_link_delete(request, pk):
 def document_delete(request, pk):
     with mutation_lock(), transaction.atomic():
         document = get_object_or_404(Document, pk=pk)
-        names = list(document.attachments.values_list('file', flat=True))
+        names = []
+        for name, original in document.attachments.values_list('file', 'original_name'):
+            names.append(name)
+            record_file(document, request.user, ProjectEvent.Kind.FILE_REMOVED, before=original)
         document.delete()
         for name in names:
             transaction.on_commit(lambda name=name: default_storage.delete(name), robust=True)
@@ -459,7 +488,10 @@ def finance_delete(request, kind, pk):
         if kind == 'invoice' and item.payments.exists():
             messages.error(request, 'Сначала отвяжите или удалите связанные оплаты.')
             return redirect(item)
-        names = list(item.attachments.values_list('file', flat=True))
+        names = []
+        for name, original in item.attachments.values_list('file', 'original_name'):
+            names.append(name)
+            record_file(item, request.user, ProjectEvent.Kind.FILE_REMOVED, before=original)
         item.delete()
         for name in names:
             transaction.on_commit(lambda name=name: default_storage.delete(name), robust=True)

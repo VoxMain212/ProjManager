@@ -1,0 +1,18 @@
+<section aria-labelledby="journal-title">
+  <h2 id="journal-title">Журнал изменений</h2>
+  {% if project_events %}
+    <p class="muted">Последние 50 событий по сроку и загруженным файлам проекта.</p>
+    <ul>
+      {% for event in project_events %}
+        <li>
+          <time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:'d.m.Y H:i' }}</time> ·
+          {{ event.actor }} · {{ event.get_kind_display }}
+          {% if event.subject %} ({{ event.subject }}){% endif %}
+          {% if event.kind == 'deadline' or event.kind == 'file_replaced' %}
+            : {{ event.before|default:'не указан' }} → {{ event.after|default:'не указан' }}
+          {% else %}: {{ event.after|default:event.before }}{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}<p class="muted">Изменений пока нет.</p>{% endif %}
+</section>

@@ -178,3 +178,6 @@ class ProjectLink(models.Model):
 
     class Meta:
         ordering = ['title', 'pk']
+
+
+from .project_journal import ProjectEvent  # noqa: E402,F401

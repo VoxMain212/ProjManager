@@ -90,4 +90,5 @@
   {% if object.archived %}<button class="link" name="action" value="restore">Восстановить из архива</button>
   {% else %}<button class="link" name="action" value="archive">В архив</button>{% endif %}
 </form>
+{% include 'catalog/project_journal.html' %}
 {% endblock %}
