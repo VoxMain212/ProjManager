@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import get_object_or_404, redirect
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 from django.contrib.auth.decorators import login_required
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
@@ -91,7 +91,8 @@ from django.http import FileResponse, Http404, HttpResponseBadRequest
 from django.db import transaction
 from .forms import AttachmentForm, DocumentForm, InvoiceForm, PaymentForm, TagForm
 from .models import Attachment, Document, Invoice, Payment, Tag
-from .backup import mutation_lock, backup_dir
+from .backup import mutation_lock, backup_dir, backup_archives
+from .backup_schedule import get_worker
 
 
 class DocumentList(LoginRequiredMixin, ListView):
@@ -362,20 +363,48 @@ from django.contrib.admin.views.decorators import staff_member_required
 
 
 @staff_member_required
+@require_http_methods(["GET", "POST"])
 def backup_status(request):
     import json
     import shutil
     from django.shortcuts import render
     directory = backup_dir()
     status = None
-    if (directory / 'status.json').is_file():
+    worker = get_worker()
+    if request.method == 'POST':
+        if worker is None:
+            messages.error(request, 'Сервер запущен без фонового резервирования. Используйте штатный запуск.')
+        elif worker.request_backup():
+            messages.success(request, 'Создание копии поставлено в очередь. Через некоторое время обновите страницу.')
+        else:
+            messages.info(request, 'Копирование уже в очереди или выполняется.')
+        return redirect('backup_status')
+    try:
         try:
             status = json.loads((directory / 'status.json').read_text(encoding='utf-8'))
-        except (OSError, ValueError):
+            if not isinstance(status, dict):
+                raise ValueError
+        except FileNotFoundError:
+            pass
+        except ValueError:
             status = {'state': 'error', 'message': 'Не удалось прочитать состояние резервирования.'}
-    copies = sorted(directory.glob('backup-*.zip'), reverse=True) if directory.exists() else []
-    usage = shutil.disk_usage(directory if directory.exists() else settings.BASE_DIR)
-    return render(request, 'catalog/backup_status.html', {'status': status, 'copies': copies, 'total_size': sum(p.stat().st_size for p in copies), 'free_space': usage.free})
+        copies, total = [], 0
+        for path in backup_archives(directory):
+            try:
+                total += path.stat().st_size
+            except FileNotFoundError:  # The worker may rotate files during this request.
+                continue
+            copies.append(path)
+        free = shutil.disk_usage(directory if directory.is_dir() else settings.BASE_DIR).free
+    except OSError:
+        status = {'state': 'error', 'message': 'Каталог резервных копий недоступен.'}
+        copies, total, free = [], 0, None
+    return render(request, 'catalog/backup_status.html', {
+        'status': status, 'copies': copies, 'total_size': total, 'free_space': free,
+        'worker_available': worker is not None, 'busy': worker.busy if worker else False,
+        'schedule_enabled': settings.BACKUP_ENABLED, 'schedule_time': settings.BACKUP_TIME,
+        'schedule_timezone': settings.TIME_ZONE, 'keep': settings.BACKUP_KEEP,
+    })
 
 
 from .forms import ProjectLinkForm

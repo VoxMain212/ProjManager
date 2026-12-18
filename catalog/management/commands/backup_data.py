@@ -7,7 +7,7 @@ class Command(BaseCommand):
     help = 'Create a consistent local backup of the database and uploaded files.'
 
     def add_arguments(self, parser):
-        parser.add_argument('--keep', type=int, default=3)
+        parser.add_argument('--keep', type=int, default=settings.BACKUP_KEEP)
 
     def handle(self, *args, **options):
         try:

@@ -38,6 +38,12 @@ class BackupTests(SimpleTestCase):
         with closing(sqlite3.connect(restored / 'db.sqlite3')) as db:
             self.assertEqual(db.execute('SELECT file FROM catalog_attachment').fetchone()[0], 'a.pdf')
 
+    def test_existing_copy_since_cutoff_blocks_redundant_scheduled_backup(self):
+        first = create_backup(self.database, self.media, self.destination)
+        cutoff = first.stat().st_mtime
+        self.assertIsNone(create_backup(self.database, self.media, self.destination, not_before=cutoff))
+        self.assertEqual(list(self.destination.glob('backup-*.zip')), [first])
+
     def test_missing_file_does_not_remove_existing_backup(self):
         first = create_backup(self.database, self.media, self.destination)
         (self.media / 'a.pdf').unlink()

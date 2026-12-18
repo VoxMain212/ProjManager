@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -50,6 +51,16 @@ if not DEBUG and (SECRET_KEY == _DEFAULT_KEY or len(SECRET_KEY) < 50 or len(set(
 ALLOWED_HOSTS = _items('PROJMANAGER_ALLOWED_HOSTS', local_config.get('allowed_hosts', ['127.0.0.1', 'localhost']))
 if not DEBUG and (not ALLOWED_HOSTS or any('*' in host for host in ALLOWED_HOSTS)):
     raise ImproperlyConfigured('Для рабочего запуска укажите разрешённые имена или IP без *.')
+BACKUP_ENABLED = _flag('PROJMANAGER_BACKUP_ENABLED', True)
+BACKUP_TIME = os.environ.get('PROJMANAGER_BACKUP_TIME', '03:00')
+if not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', BACKUP_TIME):
+    raise ImproperlyConfigured('PROJMANAGER_BACKUP_TIME должен быть в формате ЧЧ:ММ (00:00–23:59).')
+try:
+    BACKUP_KEEP = int(os.environ.get('PROJMANAGER_BACKUP_KEEP', '3'))
+except ValueError as exc:
+    raise ImproperlyConfigured('PROJMANAGER_BACKUP_KEEP должен быть целым числом.') from exc
+if BACKUP_KEEP < 1:
+    raise ImproperlyConfigured('PROJMANAGER_BACKUP_KEEP должен быть не меньше 1.')
 CSRF_TRUSTED_ORIGINS = _items('PROJMANAGER_CSRF_ORIGINS', local_config.get('csrf_trusted_origins', []))
 PROJECT_FOLDERS = local_config.get('project_folders', [])
 if not isinstance(PROJECT_FOLDERS, list):

@@ -69,7 +69,8 @@ def main():
     setup_logs(data)
     try:
         from django.conf import settings
-        from waitress import serve
+        from waitress import create_server
+        from catalog.backup_schedule import BackupWorker, set_worker
 
         app = checked_application()
         secure = settings.SESSION_COOKIE_SECURE
@@ -78,12 +79,21 @@ def main():
         if args.check:
             LOG.info("Проверка установки пройдена. Сервер не запущен.")
             return 0
-        serve(
+        server = create_server(
             app,
             listen=f"{args.listen}:{args.port}",
             max_request_body_size=64 * 1024 * 1024,
             url_scheme="https" if secure else "http",
         )
+        worker = BackupWorker()
+        try:
+            worker.start()
+            set_worker(worker)
+            server.run()
+        finally:
+            set_worker(None)
+            worker.stop()
+            server.close()
     except Exception:
         LOG.exception("Ошибка запуска или работы ProjManager")
         return 1

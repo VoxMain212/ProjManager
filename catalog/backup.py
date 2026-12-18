@@ -61,10 +61,24 @@ def _snapshot_files(connection):
     return files
 
 
-def create_backup(database, media_root, destination, keep=3):
+def backup_archives(directory):
+    return sorted(
+        (p for p in directory.glob('backup-*.zip')
+         if _BACKUP_NAME.fullmatch(p.name) and not p.is_symlink() and p.is_file()),
+        reverse=True,
+    )
+
+
+def create_backup(database, media_root, destination, keep=3, *, not_before=None):
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
     with FileLock(str(destination / '.backup.lock'), timeout=120):
+        # The freshness check shares the CLI/manual lock: two live processes
+        # cannot both create the same scheduled copy.
+        if not_before is not None and any(
+            p.stat().st_mtime >= not_before for p in backup_archives(destination)
+        ):
+            return None
         return _create_backup(database, media_root, destination, keep)
 
 
