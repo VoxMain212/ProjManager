@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="title-row">
+  <div>
+    <h1>{{ heading }}</h1>
+    <p class="muted">Текущая неделя: {{ monday|date:"d.m.Y" }}–{{ sunday|date:"d.m.Y" }}.</p>
+  </div>
+</div>
+<nav class="tabs" aria-label="Разделы сводки">
+  {% for key, title, count in sections %}
+    <a href="?section={{ key }}" {% if key == selected %}aria-current="page"{% endif %}>{{ title }} ({{ count }})</a>
+  {% endfor %}
+</nav>
+
+{% if selected == 'finance' %}
+  <h2>Счета с остатком или неполными данными</h2>
+  <p class="muted">В оплату входят только суммы платежей, привязанных к счёту. Список включает счета архивных проектов, если оплата по ним не подтверждена.</p>
+  <table class="stacked">
+    <thead><tr><th>Счёт и заказчик</th><th>Проект</th><th class="money">Выставлено</th><th class="money">Оплачено по записям</th><th class="money">Остаток по записям</th></tr></thead>
+    <tbody>
+      {% for row in finance_rows %}
+        <tr>
+          <td data-label="Счёт и заказчик"><a href="{{ row.invoice.get_absolute_url }}">{{ row.invoice }}</a><br>{{ row.invoice.customer }}</td>
+          <td data-label="Проект">{% if row.invoice.project %}<a href="{{ row.invoice.project.get_absolute_url }}">{{ row.invoice.project }}</a>{% else %}—{% endif %}</td>
+          <td data-label="Выставлено" class="money">{% if row.invoice.amount_rubles != None %}{{ row.invoice.amount_rubles|floatformat:2 }} ₽{% else %}Не указано{% endif %}</td>
+          <td data-label="Оплачено по записям" class="money">{{ row.paid|floatformat:2 }} ₽{% if row.invoice.missing_amount_count %}<br>Есть платежи без суммы{% endif %}</td>
+          <td data-label="Остаток по записям" class="money">{% if row.remaining != None %}{{ row.remaining|floatformat:2 }} ₽{% else %}Неизвестен{% endif %}</td>
+        </tr>
+      {% empty %}<tr><td colspan="5">Нет счетов с остатком или неполными данными.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  {% if selected == 'overdue' %}<h2>Просроченные проекты</h2>
+  {% elif selected == 'blockers' %}<h2>Проекты с блокерами</h2>
+  {% else %}<h2>Выдачи с понедельника по воскресенье</h2>{% endif %}
+  <table class="stacked">
+    <thead><tr><th>Проект и этап</th><th>Ответственный</th><th>Ближайшая выдача</th><th>Срок</th><th>Блокер</th></tr></thead>
+    <tbody>
+      {% for project in page_obj %}
+        <tr>
+          <td data-label="Проект и этап"><a href="{{ project.get_absolute_url }}">{{ project }}</a><br>{{ project.customer }}{% if project.stage %} · {{ project.get_stage_display }}{% endif %}</td>
+          <td data-label="Ответственный">{{ project.responsible|default:"—" }}</td>
+          <td data-label="Ближайшая выдача">{{ project.next_deliverable|default:"—" }}</td>
+          <td data-label="Срок">{{ project.due_date|date:"d.m.Y"|default:"—" }}{% if project.due_date and project.due_date < today %}<br><strong>Просрочено</strong>{% endif %}</td>
+          <td data-label="Блокер">{{ project.blocker|default:"—" }}</td>
+        </tr>
+      {% empty %}<tr><td colspan="5">В этом разделе пока нет записей.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+{% endif %}
+
+{% if page_obj.has_other_pages %}
+<nav class="actions" aria-label="Страницы сводки">
+  {% if page_obj.has_previous %}<a href="?section={{ selected }}&amp;page={{ page_obj.previous_page_number }}">Назад</a>{% endif %}
+  <span>Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
+  {% if page_obj.has_next %}<a href="?section={{ selected }}&amp;page={{ page_obj.next_page_number }}">Вперёд</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

@@ -1,10 +1,12 @@
 from django.urls import path
 from . import views
 from .folder_views import folder_choices
+from .dashboard import director_dashboard
 from .file_search import network_file_search
 from .remark_urls import urlpatterns as remark_urlpatterns
 
 urlpatterns = [
+    path('dashboard/', director_dashboard, name='director_dashboard'),
     path('projects/folders/', folder_choices, name='folder_choices'),
     path('', views.CustomerList.as_view(), name='customer_list'),
     path('customers/new/', views.CustomerCreate.as_view(), name='customer_create'),

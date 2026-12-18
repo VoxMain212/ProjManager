@@ -19,6 +19,7 @@
       <button type="button" class="icon-button close-nav" aria-label="Закрыть меню" hidden>×</button>
     </div>
     <nav aria-label="Разделы">
+      <a href="{% url 'director_dashboard' %}" {% if page == 'director_dashboard' %}aria-current="page"{% endif %}>Сводка</a>
       <a href="{% url 'customer_list' %}" {% if 'customer_' in page or 'project_' in page %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#clients"/></svg>Заказчики и проекты</a>
       <a href="{% url 'document_list' %}" {% if 'document_' in page or 'attachment_' in page or page == 'tag_create' %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#doc"/></svg>Документы</a>
       <a href="{% url 'invoice_list' %}" {% if 'invoice_' in page or 'payment_' in page %}aria-current="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="#card"/></svg>Счета и оплаты</a>
